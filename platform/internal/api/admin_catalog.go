@@ -236,6 +236,7 @@ type createPolicy struct {
 	AllowedTelegram bool   `json:"allowed_telegram"`
 	AllowRemote     bool   `json:"allow_remote_retention"`
 	AllowLocalLib   bool   `json:"allow_local_library_retention"`
+	AllowGuest      bool   `json:"allow_guest_download"`
 	TrackID         string `json:"track_id,omitempty"`
 	SourceMappingID string `json:"source_mapping_id,omitempty"`
 }
@@ -269,7 +270,8 @@ func (s *Server) handleAdminCreatePolicy(w http.ResponseWriter, r *http.Request)
 		SourceAuthorizationRef: in.SourceAuthRef, DistributionAuthorizationRef: in.DistributionRef,
 		AllowedWeb: in.AllowedWeb, AllowedTelegram: in.AllowedTelegram,
 		AllowRemoteRetention: in.AllowRemote, AllowLocalLibraryRetention: in.AllowLocalLib,
-		ReviewedBy: resp.Username, ReviewedAt: &now,
+		AllowGuestDownload: in.AllowGuest,
+		ReviewedBy:         resp.Username, ReviewedAt: &now,
 	}
 	if err := s.DB.CreateRightsPolicy(r.Context(), policy); err != nil {
 		s.serverError(w, r, err)

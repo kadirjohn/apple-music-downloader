@@ -48,6 +48,10 @@ const (
 	LimitPolicy   Kind = "lpl"
 	HTTPRequest   Kind = "htt"
 	Staging       Kind = "stg"
+	GuestSession  Kind = "gsx"
+	GuestRequest  Kind = "gst"
+	GuestGrant    Kind = "gdl"
+	GuestJob      Kind = "gjb"
 )
 
 var encoding = base32.StdEncoding.WithPadding(base32.NoPadding)

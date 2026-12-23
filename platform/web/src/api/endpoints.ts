@@ -63,7 +63,26 @@ export const statusApi = {
   status: () => api.get<StatusResponse>('/status'),
 }
 
+export interface AccessSettings {
+  login_required: boolean
+  guest_max_active: number
+  guest_daily_limit: number
+  guest_ready_ttl_seconds: number
+  version: number
+  eligible_track_count: number
+  share_url: string
+  local_only: boolean
+}
+
 export const adminApi = {
+  access: () => api.get<AccessSettings>('/admin/settings/access'),
+  putAccess: (body: {
+    login_required: boolean
+    guest_max_active: number
+    guest_daily_limit: number
+    guest_ready_ttl_seconds: number
+    version: number
+  }) => api.put<AccessSettings>('/admin/settings/access', body),
   dashboard: (days = 30) => api.get<DashboardResponse>(`/admin/dashboard?days=${days}`),
   queue: (state?: string) => api.get<{ jobs: AdminJob[]; total: number }>(`/admin/queue${state ? `?state=${state}` : ''}`),
   pauseJob: (id: string) => api.post(`/admin/queue/${id}/pause`),

@@ -22,6 +22,7 @@ import (
 	"github.com/kadirjohn/amdl-platform/internal/events"
 	"github.com/kadirjohn/amdl-platform/internal/ids"
 	"github.com/kadirjohn/amdl-platform/internal/maintenance"
+	"github.com/kadirjohn/amdl-platform/internal/metrics"
 	"github.com/kadirjohn/amdl-platform/internal/providers"
 	"github.com/kadirjohn/amdl-platform/internal/providers/fixture"
 	"github.com/kadirjohn/amdl-platform/internal/queue"
@@ -47,8 +48,15 @@ type Env struct {
 	Sched   *queue.Scheduler
 	Staging *ephemeral.Store
 	Reqs    *requests.Service
-	Acq     *workers.AcquisitionWorker
-	Ephem   *workers.EphemeralPublisher
+	// Catalog, Fallback, Auth, Maintenance and Metrics back the HTTP surface that the
+	// guest tests drive through a real handler.
+	Catalog     *catalog.Service
+	Fallback    *delivery.FallbackService
+	Auth        *auth.Service
+	Maintenance *maintenance.Service
+	Metrics     *metrics.Service
+	Acq         *workers.AcquisitionWorker
+	Ephem       *workers.EphemeralPublisher
 	// Remote is the object store when UseRemoteStore has wired one.
 	Remote *objectstore.Store
 	Wake   chan struct{}
@@ -134,9 +142,17 @@ func New(t *testing.T, opts Options) *Env {
 
 	grantSvc := &delivery.GrantService{DB: d, Staging: staging, GrantTTL: 5 * time.Minute,
 		MaxStream: 30 * time.Minute, Now: now}
+	fallbackSvc := &delivery.FallbackService{DB: d, Now: now, Events: eventStore,
+		PrepareWeb: func(ctx context.Context, req domain.Request) (bool, error) { return false, nil }}
+	catalogSvc := catalog.NewService(d)
+	catalogSvc.Now = now
 	env := &Env{T: t, DB: d, Prov: prov, Sched: sched, Staging: staging, Reqs: reqSvc,
 		Acq: acq, Ephem: ephem, Wake: wake, Now: now, Start: base, Logger: logger, Grants: grantSvc,
-		Events: emitter, Hub: hub, EventStore: eventStore}
+		Events: emitter, Hub: hub, EventStore: eventStore,
+		Catalog: catalogSvc, Fallback: fallbackSvc,
+		Auth:        auth.NewService(d, time.Hour, logger),
+		Maintenance: &maintenance.Service{DB: d, Now: now},
+		Metrics:     metrics.NewService(d)}
 	env.clock = now
 	return env
 }

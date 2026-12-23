@@ -54,6 +54,15 @@ type Server struct {
 	RemoteBucket      string
 	RemoteRegion      string
 	RemoteConfigKnown bool
+	// Guests is the workspace for unauthenticated visitors; GuestMain is its narrow
+	// view of the platform database and GuestFiles the publisher that owns its bytes.
+	Guests     GuestWorkspace
+	GuestMain  GuestCatalog
+	GuestFiles GuestFileStore
+	// PublicBase is the canonical origin for shareable links. It is deliberately not
+	// derived from the request Host: a proxied request's Host is attacker-controlled.
+	PublicBase string
+
 	// TelegramStore, Vault and the client factory drive bot/target onboarding.
 	TelegramStore     *telegram.Store
 	Vault             *secrets.Vault
@@ -97,6 +106,24 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/platform/v1/auth/invite/accept", s.handleAcceptInvite)
 	mux.HandleFunc("GET /api/platform/v1/auth/invite", s.handleInvitePreview)
 	mux.HandleFunc("POST /api/platform/v1/auth/password/change", requireAuth(s.handleChangePassword))
+
+	// Guest (unauthenticated) surface. These are registered individually rather than in
+	// a group so the contract test can see each documented path literally.
+	mux.HandleFunc("POST /api/platform/v1/guest/session", s.handleGuestSession)
+	mux.HandleFunc("POST /api/platform/v1/guest/search", s.withGuest(true, s.handleGuestSearch))
+	mux.HandleFunc("POST /api/platform/v1/guest/requests", s.withGuest(true, s.handleGuestCreateRequest))
+	mux.HandleFunc("GET /api/platform/v1/guest/requests", s.withGuest(false, s.handleGuestListRequests))
+	mux.HandleFunc("GET /api/platform/v1/guest/requests/{request_id}", s.withGuest(false, s.handleGuestGetRequest))
+	mux.HandleFunc("POST /api/platform/v1/guest/requests/{request_id}/cancel", s.withGuest(true, s.handleGuestCancelRequest))
+	mux.HandleFunc("POST /api/platform/v1/guest/requests/{request_id}/download-grant", s.withGuest(true, s.handleGuestGrant))
+	mux.HandleFunc("GET /api/platform/v1/guest/downloads/{grant}", s.handleGuestDownload)
+	mux.HandleFunc("HEAD /api/platform/v1/guest/downloads/{grant}", s.handleGuestDownload)
+
+	// Admin access settings.
+	mux.HandleFunc("GET /api/platform/v1/admin/settings/access",
+		requirePerm(rbac.PermAdminUsersManage, s.handleAdminAccessGet))
+	mux.HandleFunc("PUT /api/platform/v1/admin/settings/access",
+		requirePerm(rbac.PermAdminUsersManage, s.handleAdminAccessPut))
 
 	// Public status and catalog.
 	mux.HandleFunc("GET /api/platform/v1/status", s.handleStatus)

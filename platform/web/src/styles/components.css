@@ -1075,3 +1075,112 @@ td .row {
 .check-row input {
   margin-top: 3px;
 }
+
+/* ---------------------------------------------------------------- switch -- */
+
+/* A native checkbox drives the state (so the keyboard, screen readers and forms all work
+   unchanged); the track and thumb are purely presentational. Both states show a word, so
+   the value is never communicated by colour alone. */
+.switch {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+  cursor: pointer;
+  flex: none;
+}
+
+.switch input {
+  position: absolute;
+  opacity: 0;
+  width: 0;
+  height: 0;
+}
+
+.switch-track {
+  position: relative;
+  width: 44px;
+  height: 24px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-3);
+  border: 1px solid var(--border);
+  transition: background var(--dur) var(--ease);
+  flex: none;
+}
+
+.switch-thumb {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--text-dim);
+  transition: transform var(--dur) var(--ease), background var(--dur) var(--ease);
+}
+
+.switch input:checked + .switch-track {
+  background: var(--accent);
+  border-color: transparent;
+}
+
+.switch input:checked + .switch-track .switch-thumb {
+  transform: translateX(20px);
+  background: var(--accent-contrast);
+}
+
+.switch input:focus-visible + .switch-track {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.switch-label {
+  font-size: var(--text-sm);
+  color: var(--text-dim);
+  min-width: 40px;
+  font-variant-numeric: tabular-nums;
+}
+
+.switch input:checked ~ .switch-label {
+  color: var(--text);
+  font-weight: 600;
+}
+
+/* Screen-reader-only text that still participates in the accessible name. */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  /* `overflow: hidden` alone does not contain the text's intrinsic width in a grid or
+     flex parent: the span's 308px of copy was widening `.pub-hero` and giving the whole
+     page a 54px horizontal scrollbar. `clip-path` plus `overflow: clip` is the modern,
+     fully contained form; `clip` stays for older engines. */
+  overflow: hidden;
+  overflow: clip;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+  /* Zero the contribution to layout entirely where the engine allows it. */
+  max-width: 1px;
+}
+
+a.button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+  height: var(--control-h-sm);
+  padding: 0 var(--s-3);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text);
+  font-size: var(--text-sm);
+  text-decoration: none;
+}
+
+a.button:hover {
+  background: var(--surface-2);
+  text-decoration: none;
+}

@@ -20,6 +20,10 @@ const (
 	ctxRequestID ctxKey = iota
 	ctxPrincipal
 	ctxSession
+	// ctxGuestSession carries a visitor identity. It is a distinct key from
+	// ctxPrincipal on purpose: a guest must never be mistaken for a member by any
+	// handler that asks "who is calling?".
+	ctxGuestSession
 )
 
 // SessionCookie is the session cookie name.
@@ -52,16 +56,67 @@ func (s *Server) withRequestID(next http.Handler) http.Handler {
 		sw := &statusWriter{ResponseWriter: w, status: 200}
 		next.ServeHTTP(sw, r.WithContext(ctx))
 		elapsed := time.Since(start).Milliseconds()
+		// The *template* path is logged, never the raw one. A download URL carries a
+		// single-use grant token as a path segment, so logging r.URL.Path would write a
+		// working credential into both the log stream and the admin ring.
+		safePath := routeTemplate(r)
 		s.log.Info("http",
-			"request_id", id, "method", r.Method, "path", r.URL.Path,
+			"request_id", id, "method", r.Method, "path", safePath,
 			"status", sw.status, "elapsed_ms", elapsed)
-		// Bounded in-memory tail for the admin logs endpoint. Paths only — no headers,
-		// cookies, query strings or bodies — so the ring cannot leak a credential.
+		// Bounded in-memory tail for the admin logs endpoint. Templates only — no
+		// headers, cookies, query strings, bodies or path parameters.
 		s.recordAccess(logEntry{
-			RequestID: id, Method: r.Method, Path: r.URL.Path,
+			RequestID: id, Method: r.Method, Path: safePath,
 			Status: sw.status, ElapsedMS: elapsed, At: start.UTC(),
 		})
 	})
+}
+
+// routeTemplate replaces every variable path segment with its `{placeholder}` form so a
+// credential — a download grant, a request id, a track id — never reaches a log sink.
+func routeTemplate(r *http.Request) string {
+	p := r.URL.Path
+	switch {
+	case strings.HasPrefix(p, "/api/platform/v1/guest/downloads/"):
+		return "/api/platform/v1/guest/downloads/{grant}"
+	case strings.HasPrefix(p, "/api/platform/v1/downloads/"):
+		return "/api/platform/v1/downloads/{grant}"
+	}
+	// Stable route prefixes with an identifier at the end. A single trailing segment is
+	// masked; deeper identifiers are masked segment by segment.
+	for _, prefix := range []string{
+		"/api/platform/v1/guest/requests/",
+		"/api/platform/v1/requests/",
+		"/api/platform/v1/catalog/tracks/",
+		"/api/platform/v1/admin/",
+	} {
+		if strings.HasPrefix(p, prefix) {
+			rest := strings.TrimPrefix(p, prefix)
+			if rest == "" {
+				return p
+			}
+			parts := strings.Split(rest, "/")
+			for i := range parts {
+				if parts[i] != "" && !isStaticSegment(parts[i]) {
+					parts[i] = "{param}"
+				}
+			}
+			return prefix + strings.Join(parts, "/")
+		}
+	}
+	return p
+}
+
+// isStaticSegment keeps named route verbs (cancel, limits, resume…) readable in logs.
+func isStaticSegment(s string) bool {
+	switch s {
+	case "cancel", "download-grant", "deliveries", "fallback", "retry", "limits", "resume",
+		"pause", "priority", "approve", "revoke", "check-health", "reconcile", "restore",
+		"restore-check", "source-mappings", "tags", "profiles", "test", "policy", "usage",
+		"cleanup", "cleanup-preview", "remote", "access":
+		return true
+	}
+	return false
 }
 
 // logEntry is one retained access-log row.
@@ -286,4 +341,27 @@ func (s *Server) recoverPanics(next http.Handler) http.Handler {
 		}()
 		next.ServeHTTP(w, r)
 	})
+}
+
+// RecentLogsForTest exposes the retained access tail to tests that assert a credential
+// never reaches a log sink. It is intentionally not wired to any route.
+func (s *Server) RecentLogsForTest(limit int) []struct {
+	Path   string
+	Method string
+	Status int
+} {
+	tail := s.recentLogs(limit)
+	out := make([]struct {
+		Path   string
+		Method string
+		Status int
+	}, 0, len(tail))
+	for _, e := range tail {
+		out = append(out, struct {
+			Path   string
+			Method string
+			Status int
+		}{Path: e.Path, Method: e.Method, Status: e.Status})
+	}
+	return out
 }

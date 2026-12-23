@@ -1721,3 +1721,67 @@ new test fail.
   provider id instead of the policy's scope, so every write 409'd).
 - **`make e2e` is self-contained**: own server, temp database and port, seeded, torn down.
   It no longer touches the operator's data; verified across repeated runs.
+
+### Fifth pass — Public access and the local-first guest experience
+
+The public page is a second product surface, not a differently-coloured copy of the member
+app: `/public` carries no member chrome, `/public/device` is a browser archive, and
+`/admin/access` is one switch plus the link to share.
+
+**What was built.** One `login_required` row (`public_access`, optimistic versioning) with
+guest mode derived as `!login_required`. A separate `allow_guest_download` column on the
+rights policy, so widening member access can never widen public access. A guest workspace
+in its **own SQLite file** so member backups never carry visitor data. Opaque tokens
+(SHA-256 at rest, HttpOnly cookie), a generation counter that invalidates every session and
+grant when access is closed, and a guest publisher that has no reachable path to the
+library, the object store or Telegram.
+
+**Defects found by driving the real server, not by reading code:**
+
+- A guest admission failed with `FOREIGN KEY constraint failed` because `sponsor_user_id`
+  was NOT NULL; a `"guest"` sentinel user would have polluted member counts, so the column
+  became nullable and guest jobs carry NULL.
+- `BumpFairServed` inserted a `queue_lanes` row for the empty sponsor, breaking the same
+  FK. Guest jobs now skip the lane write.
+- `destinationMode` iterated `job_requests`, which a guest job has none of, and fell
+  through to `provider_transient`.
+- `EligibleJobs` joined `providers ON p.enabled = 1` — a cross join naming an arbitrary
+  provider. Now joined through `source_mappings`.
+- The publisher `alternates` loop could overwrite the guest choice when names matched,
+  writing two locations for one job. Guest publish now returns early into a function with
+  no access to member publishers.
+- `RecordRange` keyed coverage per *transfer*, but each grant opens a new transfer, so a
+  resumed download never reached completeness. Keyed on the request instead.
+- Guest sibling counts were queried inside a main-DB transaction; the two databases are
+  separate files. Moved to the guest store.
+- `AdmitGuest` used the policy id where the member path uses the scope key, so the same
+  track produced two jobs. Both paths now share one `LogicalKey`.
+- CSRF rotated on every session resume, staling the page's token. Only the session
+  endpoint rotates now.
+- `/public` rendered the full search UI while access was closed, and an `useEffect` keyed
+  on the `requests` array polled ~30 times/second and tripped the rate limit. The gate
+  branches on an error code, and polling is keyed on a derived boolean.
+- 54px of horizontal overflow at 768/390/320 came from the fixed sheet's `right: 0` plus
+  scrollbar width; `overflow-x: clip` on the shell fixed it. Measured 0 at
+  320/360/390/430/768/1280/1440, light and dark.
+- The detail sheet rendered as a fixed dialog on desktop; the `mobile-sheet` class was
+  applied unconditionally. Now scoped to `max-width: 880px`.
+- A long placeholder was cut mid-word on phones because the paste button kept its label.
+  The label collapses to its glyph below 880px; the input grew from ~120px to 169px.
+
+**Verification.** `go test ./...` green (no failures), `go vet` clean, `gofmt` clean,
+`tsc --noEmit` clean, Vitest 11, Playwright **36 passed** via `make e2e` on the throwaway
+instance. Three deliberate mutations each failed the test written to catch it: binding the
+guest to a member publisher (all five presets failed), counting a partial range as
+delivery (two tests failed), and making the second download hit the network (the local
+archive test failed with the exact unexpected call). All were reverted and re-verified.
+
+A real download produced 176,444 bytes, SHA-256
+`056393f60b357e317f883e2fc42b775b1a5786ea3031f693df609cd44ab996dc`, stored as a Blob in
+IndexedDB; the second copy, downloaded with every `/api/**` request aborted, matched byte
+for byte with zero API calls.
+
+**Known gaps.** `npm run lint` cannot run: the script invokes `eslint`, which is neither a
+dependency nor configured. This predates this work and was left alone rather than changing
+the toolchain silently. `make verify-changed` also runs `apps/desktop`, whose pixel tests
+fail on a clean HEAD; nothing under `apps/desktop` was touched here.

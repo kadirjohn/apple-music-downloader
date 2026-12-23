@@ -9,6 +9,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"strings"
 
 	"github.com/kadirjohn/amdl-platform/internal/catalog"
 	"github.com/kadirjohn/amdl-platform/internal/db"
@@ -66,12 +67,16 @@ func Fixture(ctx context.Context, d *db.DB) (int, error) {
 				mappingID, trackID, demo.ExternalID, db.NowMS()); err != nil {
 				return err
 			}
+			// Guest permission is granted explicitly on the demo catalogue so the public
+			// page has something to serve out of the box. It is a separate column from
+			// `allowed_web` on purpose: real policies start closed and an operator opts
+			// each one in.
 			if _, err := tx.ExecContext(ctx, `
 				INSERT INTO rights_policies (id, scope_key, version, status, source_authorization_ref,
 				  distribution_authorization_ref, allowed_web, allowed_telegram, allow_local_library_retention,
-				  reviewed_by, reviewed_at, created_at)
+				  allow_guest_download, reviewed_by, reviewed_at, created_at)
 				VALUES (?, ?, 1, 'approved', 'synthetic-fixture',
-				  'demo-distribution', 1, 1, 1, 'seed', ?, ?)`,
+				  'demo-distribution', 1, 1, 1, 1, 'seed', ?, ?)`,
 				policyID, "fixture:"+demo.ExternalID, db.NowMS(), db.NowMS()); err != nil {
 				return err
 			}
@@ -79,6 +84,21 @@ func Fixture(ctx context.Context, d *db.DB) (int, error) {
 				INSERT INTO track_rights (track_id, policy_id, approved_source_mapping_id, updated_at)
 				VALUES (?, ?, ?, ?)`, trackID, policyID, mappingID, db.NowMS()); err != nil {
 				return err
+			}
+			// A second mapping carrying the Apple Music identity. The *approved source*
+			// stays the fixture; this row only lets a pasted music.apple.com link resolve
+			// to the same managed track, which is exactly what the guest search does. The
+			// external id is derived from the demo's own `song:` fixture id so the link
+			// an operator copies matches the record.
+			if appleID := strings.TrimPrefix(demo.ExternalID, "song:"); appleID != demo.ExternalID && appleID != "" {
+				if _, err := tx.ExecContext(ctx, `
+					INSERT INTO source_mappings (id, track_id, source_id, source_kind, external_id,
+					  storefront_scope, source_revision, created_at)
+					VALUES (?, ?, 'apple_music', 'apple_music', ?, 'us', 'apple-ref', ?)`,
+					domain.SourceMappingID(ids.New(ids.SourceMapping)), trackID,
+					"song:"+appleID, db.NowMS()); err != nil {
+					return err
+				}
 			}
 			primary := catalog.SuggestedPrimaryTag(demo.Artist, demo.Title, string(trackID))
 			primaryID, err := db.UpsertTag(ctx, tx, domain.TagID(ids.New(ids.Tag)), primary, primary, "auto")

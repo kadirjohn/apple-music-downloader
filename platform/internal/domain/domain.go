@@ -311,9 +311,12 @@ type RightsPolicy struct {
 	AllowedTelegram              bool           `json:"allowed_telegram"`
 	AllowRemoteRetention         bool           `json:"allow_remote_retention"`
 	AllowLocalLibraryRetention   bool           `json:"allow_local_library_retention"`
-	ExpiresAt                    *time.Time     `json:"expires_at,omitempty"`
-	ReviewedBy                   string         `json:"reviewed_by,omitempty"`
-	ReviewedAt                   *time.Time     `json:"reviewed_at,omitempty"`
+	// AllowGuestDownload is a separate grant from AllowedWeb: widening member access
+	// must never widen unauthenticated access. Both are required to serve a guest.
+	AllowGuestDownload bool       `json:"allow_guest_download"`
+	ExpiresAt          *time.Time `json:"expires_at,omitempty"`
+	ReviewedBy         string     `json:"reviewed_by,omitempty"`
+	ReviewedAt         *time.Time `json:"reviewed_at,omitempty"`
 }
 
 // Asset is one concrete audio rendition under a rights scope.
@@ -450,6 +453,53 @@ type Event struct {
 	AudienceScope string    `json:"audience_scope"` // user:<id> | admin | public
 	PayloadJSON   string    `json:"-"`
 	CreatedAt     time.Time `json:"created_at"`
+}
+
+// -- Guest access ------------------------------------------------------------
+
+// AccessSettings is the single public-access decision. `LoginRequired` is the only
+// stored truth: guest mode is derived as `!LoginRequired` everywhere, so the two can
+// never disagree. The numeric fields are guest budgets and are independent of the
+// member storage decisions.
+type AccessSettings struct {
+	LoginRequired        bool  `json:"login_required"`
+	GuestMaxActive       int   `json:"guest_max_active"`
+	GuestDailyLimit      int   `json:"guest_daily_limit"`
+	GuestReadyTTLSeconds int   `json:"guest_ready_ttl_seconds"`
+	Version              int64 `json:"version"`
+}
+
+// GuestMode reports whether unauthenticated visitors may search and download.
+// Deriving it here means no caller can accidentally consult a second flag.
+func (a AccessSettings) GuestMode() bool { return !a.LoginRequired }
+
+// DefaultAccess is the fail-closed policy: a fresh install or an unreadable setting
+// admits nobody. It is also what an absent settings row resolves to.
+func DefaultAccess() AccessSettings {
+	return AccessSettings{
+		LoginRequired: true, GuestMaxActive: 2, GuestDailyLimit: 20, GuestReadyTTLSeconds: 600,
+	}
+}
+
+// GuestRequestState is the guest-visible lifecycle. It is deliberately smaller than
+// RequestState: a guest has no notion of "needs review" or provider cooldowns.
+type GuestRequestState string
+
+const (
+	GuestQueued   GuestRequestState = "queued"
+	GuestReady    GuestRequestState = "ready"
+	GuestExpired  GuestRequestState = "expired"
+	GuestFailed   GuestRequestState = "failed"
+	GuestCanceled GuestRequestState = "cancelled"
+)
+
+// Terminal reports whether no further server transition is expected.
+func (s GuestRequestState) Terminal() bool {
+	switch s {
+	case GuestExpired, GuestFailed, GuestCanceled:
+		return true
+	}
+	return false
 }
 
 // UserLimits is the per-user admission budget; limits override the deployment

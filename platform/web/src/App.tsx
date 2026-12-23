@@ -24,6 +24,10 @@ import { Rights } from './pages/admin/Rights'
 import { Deliveries } from './pages/admin/Deliveries'
 import { Telegram } from './pages/admin/Telegram'
 import { RemoteStore } from './pages/admin/RemoteStore'
+import { Access } from './pages/admin/Access'
+import { PublicLayout } from './components/PublicLayout'
+import { PublicHome } from './pages/PublicHome'
+import { DeviceLibrary } from './pages/DeviceLibrary'
 
 function RequireAuth({ children }: { children: React.ReactNode }) {
   const { user, loading } = useAuth()
@@ -46,6 +50,12 @@ export function App() {
       {/* Outside RequireAuth by design: an invitee has no session yet. */}
       <Route path="/invite" element={<AcceptInvite />} />
       <Route path="/login" element={<Login />} />
+      {/* The public surface deliberately sits outside RequireAuth: a guest has no
+          session, and the layout owns its own theme and navigation. */}
+      <Route element={<PublicLayout />}>
+        <Route path="/public" element={<PublicHome />} />
+        <Route path="/public/device" element={<DeviceLibrary />} />
+      </Route>
       <Route element={<Layout />}>
         <Route index element={<RequireAuth><Search /></RequireAuth>} />
         <Route path="tracks/:trackId" element={<RequireAuth><Track /></RequireAuth>} />
@@ -67,6 +77,7 @@ export function App() {
           <Route path="remote-store" element={<RemoteStore />} />
           <Route path="providers" element={<Providers />} />
           <Route path="maintenance" element={<Maintenance />} />
+          <Route path="access" element={<Access />} />
           <Route path="backups" element={<Backups />} />
         </Route>
       </Route>

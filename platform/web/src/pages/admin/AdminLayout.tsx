@@ -47,6 +47,7 @@ const GROUPS: { label: string; items: Item[] }[] = [
       { to: '/admin/remote-store', label: 'Uzak depo', icon: <IconServer size={16} /> },
       { to: '/admin/providers', label: 'Sağlayıcılar', icon: <IconSliders size={16} /> },
       { to: '/admin/users', label: 'Kullanıcılar', icon: <IconUsers size={16} /> },
+      { to: '/admin/access', label: 'Erişim', icon: <IconShield size={16} /> },
     ],
   },
   {

@@ -37,7 +37,8 @@ func scanAcquisitionJob(row interface{ Scan(...any) error }) (domain.Acquisition
 	var j domain.AcquisitionJob
 	var next int64
 	var leaseExp, started, finished sql.NullInt64
-	err := row.Scan(&j.ID, &j.AssetID, &j.SponsorUserID, &j.Priority, &j.EnqueueSeq, &j.State,
+	var sponsor sql.NullString
+	err := row.Scan(&j.ID, &j.AssetID, &sponsor, &j.Priority, &j.EnqueueSeq, &j.State,
 		&next, &j.AttemptCount, &j.MaxAttempts, &j.LeaseToken, &j.LeaseGeneration, &leaseExp,
 		&started, &finished, &j.LastErrorCode, &j.PausedReason, &j.QueueSeq)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -48,6 +49,10 @@ func scanAcquisitionJob(row interface{ Scan(...any) error }) (domain.Acquisition
 	}
 	j.NextAttemptAt = MS(next)
 	j.StartedAt, j.FinishedAt, j.LeaseExpiresAt = MSFromNull(started), MSFromNull(finished), MSFromNull(leaseExp)
+	// A NULL sponsor is a guest job: nobody owns it in the member sense.
+	if sponsor.Valid {
+		j.SponsorUserID = domain.UserID(sponsor.String)
+	}
 	return j, nil
 }
 
@@ -60,7 +65,7 @@ func InsertJob(ctx context.Context, tx DBTX, j domain.AcquisitionJob) (domain.Ac
 		INSERT INTO acquisition_jobs (id, asset_id, sponsor_user_id, priority, enqueue_seq, state,
 		 next_attempt_at, attempt_count, max_attempts, lease_generation, created_at, updated_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, 0, ?, ?)`,
-		j.ID, j.AssetID, j.SponsorUserID, j.Priority, j.EnqueueSeq, orJobState(j.State),
+		j.ID, j.AssetID, nullableUser(j.SponsorUserID), j.Priority, j.EnqueueSeq, orJobState(j.State),
 		ToMS(j.NextAttemptAt), orMaxAttempts(j.MaxAttempts), now, now)
 	if err != nil {
 		if IsUniqueViolation(err) {
@@ -173,6 +178,13 @@ type EligibleJob struct {
 // EligibleJobs returns queued jobs whose next_attempt_at is due, ordered by
 // (priority DESC, lane last_served_seq ASC, enqueue_seq ASC, id ASC). The order is
 // the single definition of "fair order" shared by the scheduler and ETA estimator.
+// EligibleJobs lists claimable jobs with their fair-order inputs.
+//
+// The provider comes from the asset's approved source mapping. It was previously
+// `LEFT JOIN providers p ON p.enabled = 1` — a cross join with no relation to the job,
+// whose "chosen" provider depended on row order. It happened to name the fixture
+// provider for member jobs and named a provider the registry did not have for every
+// guest job, so guest acquisition failed as `provider_transient`.
 func (d *DB) EligibleJobs(ctx context.Context, now time.Time, limit int) ([]EligibleJob, error) {
 	rows, err := d.SQL.QueryContext(ctx, `
 		SELECT j.id, j.asset_id, j.sponsor_user_id, j.priority, j.enqueue_seq, j.state,
@@ -184,7 +196,8 @@ func (d *DB) EligibleJobs(ctx context.Context, now time.Time, limit int) ([]Elig
 		       (SELECT COUNT(*) FROM job_requests jr WHERE jr.job_id = j.id AND jr.detached_at IS NULL)
 		FROM acquisition_jobs j
 		JOIN assets a ON a.id = j.asset_id
-		LEFT JOIN providers p ON p.enabled = 1
+		LEFT JOIN source_mappings sm ON sm.id = a.source_mapping_id
+		LEFT JOIN providers p ON p.id = sm.source_id
 		LEFT JOIN queue_lanes ql ON ql.user_id = j.sponsor_user_id
 		WHERE j.state = 'queued' AND j.next_attempt_at <= ?
 		ORDER BY j.priority DESC, COALESCE(ql.last_served_seq,0) ASC, j.enqueue_seq ASC, j.id ASC
@@ -198,12 +211,16 @@ func (d *DB) EligibleJobs(ctx context.Context, now time.Time, limit int) ([]Elig
 		var e EligibleJob
 		var next int64
 		var leaseExp, started, finished sql.NullInt64
-		if err := rows.Scan(&e.Job.ID, &e.Job.AssetID, &e.Job.SponsorUserID, &e.Job.Priority,
+		var sponsor sql.NullString
+		if err := rows.Scan(&e.Job.ID, &e.Job.AssetID, &sponsor, &e.Job.Priority,
 			&e.Job.EnqueueSeq, &e.Job.State, &next, &e.Job.AttemptCount, &e.Job.MaxAttempts,
 			&e.Job.LeaseToken, &e.Job.LeaseGeneration, &leaseExp, &started, &finished,
 			&e.Job.LastErrorCode, &e.Job.PausedReason, &e.Job.QueueSeq,
 			&e.TrackID, &e.ProfileID, &e.ProviderID, &e.LastServed, &e.Watchers); err != nil {
 			return nil, err
+		}
+		if sponsor.Valid {
+			e.Job.SponsorUserID = domain.UserID(sponsor.String)
 		}
 		e.Job.NextAttemptAt = MS(next)
 		e.Job.StartedAt, e.Job.FinishedAt, e.Job.LeaseExpiresAt = MSFromNull(started), MSFromNull(finished), MSFromNull(leaseExp)
@@ -337,10 +354,19 @@ func UpdateSponsor(ctx context.Context, tx DBTX, jobID domain.JobID, userID doma
 
 // BumpFairServed assigns a job a fresh fair-served sequence and stamps the sponsor's
 // lane so the next pick prefers another user.
+//
+// A guest job has no member sponsor and therefore no lane: `queue_lanes.user_id` is a
+// foreign key into users, and inventing a row for a visitor would put unauthenticated
+// work into the member fairness table. Skipping the lane is correct rather than
+// convenient — EligibleJobs already LEFT JOINs the lane, so a guest job sorts as
+// "never served" and shares capacity equally with member lanes.
 func BumpFairServed(ctx context.Context, tx DBTX, jobID domain.JobID, userID domain.UserID, seq int64) error {
 	if _, err := tx.ExecContext(ctx, `UPDATE acquisition_jobs SET fair_served_seq = ?, updated_at = ? WHERE id = ?`,
 		seq, NowMS(), jobID); err != nil {
 		return err
+	}
+	if userID == "" {
+		return nil
 	}
 	_, err := tx.ExecContext(ctx, `
 		INSERT INTO queue_lanes (user_id, last_served_seq, updated_at) VALUES (?, ?, ?)
@@ -489,12 +515,18 @@ func (d *DB) ListJobs(ctx context.Context, stateFilter []domain.JobState, limit,
 		var jw JobWithTrack
 		var next int64
 		var leaseExp, started, finished sql.NullInt64
-		if err := rows.Scan(&jw.Job.ID, &jw.Job.AssetID, &jw.Job.SponsorUserID, &jw.Job.Priority,
+		var sponsor sql.NullString
+		if err := rows.Scan(&jw.Job.ID, &jw.Job.AssetID, &sponsor, &jw.Job.Priority,
 			&jw.Job.EnqueueSeq, &jw.Job.State, &next, &jw.Job.AttemptCount, &jw.Job.MaxAttempts,
 			&jw.Job.LeaseToken, &jw.Job.LeaseGeneration, &leaseExp, &started, &finished,
 			&jw.Job.LastErrorCode, &jw.Job.PausedReason, &jw.Job.QueueSeq,
 			&jw.TrackID, &jw.Title, &jw.Artist, &jw.ProfileID, &jw.Sponsor, &jw.Watchers); err != nil {
 			return nil, 0, err
+		}
+		// A guest job has no sponsor: the column is NULL and the admin list shows an empty
+		// owner rather than hiding the job.
+		if sponsor.Valid {
+			jw.Job.SponsorUserID = domain.UserID(sponsor.String)
 		}
 		jw.Job.NextAttemptAt = MS(next)
 		jw.Job.StartedAt, jw.Job.FinishedAt, jw.Job.LeaseExpiresAt = MSFromNull(started), MSFromNull(finished), MSFromNull(leaseExp)
@@ -560,4 +592,13 @@ func (d *DB) SetJobPriority(ctx context.Context, jobID domain.JobID, priority in
 	}
 	n, _ := res.RowsAffected()
 	return n == 1, nil
+}
+
+// nullableUser renders an empty user id as SQL NULL so a job with no member sponsor (a
+// guest job) satisfies the nullable foreign key instead of pointing at a fake user.
+func nullableUser(id domain.UserID) any {
+	if id == "" {
+		return nil
+	}
+	return id
 }

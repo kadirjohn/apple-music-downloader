@@ -579,3 +579,44 @@ make e2e                           OK — 22 passed, isolated instance
 Still credential-gated and unchanged (§6): a real Telegram chat and a real S3/R2 bucket.
 Remote Web is now proven against a spec-faithful fake; a real bucket exercises the same
 code path over the wire.
+
+## Public Access Mode (fifth phase)
+
+A visitor can be given the catalog without an account, and still get a file that works
+with the network unplugged.
+
+**The switch.** One `login_required` row with optimistic versioning; guest mode is
+`!login_required`, derived rather than stored, so the two can never disagree. Public
+availability is a separate `allow_guest_download` column on the rights policy — widening
+what members may download never widens what the public may download.
+
+**Isolation.** Guests live in their own SQLite file (`platform.guest.db`), so a member
+backup snapshot never carries visitor rows. Guest jobs are sponsored by NULL and publish
+through a branch that can only reach the guest root; the member publishers are not in
+scope. Verified under all five delivery presets, and by deliberately wiring the guest to a
+member publisher and watching every preset fail.
+
+**The device archive.** `amdl-guest-v1` holds real bytes. Metadata and Blob are written in
+one transaction, so a record can never point at a missing file; a hollow record is dropped
+on access instead of handing back an empty file. The 64 MiB ceiling costs the browser copy,
+never the download.
+
+**Evidence.**
+
+| Check | Result |
+| --- | --- |
+| `go test ./...` | green |
+| `go vet` / `gofmt` | clean |
+| `go test -race` | green |
+| `tsc --noEmit` / Vitest | clean / 11 passed |
+| `make e2e` (throwaway instance) | 36 passed |
+| Overflow at 320/360/390/430/768/1280/1440, both themes | 0 px |
+| First download | 176,444 B, SHA-256 `056393f6…ab996dc` |
+| Second download, `/api/**` blocked | identical bytes, 0 API calls |
+
+Three mutations were run to prove the tests bite, and reverted: a guest published to member
+storage, a partial range counted as delivery, and a network call added to the local
+download. Each failed the test written for it.
+
+**Not verified here:** a real Telegram chat and a real S3/R2 bucket remain
+credential-gated and unchanged from the previous phase.

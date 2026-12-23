@@ -47,8 +47,12 @@ type Config struct {
 	DownloadGrantTTL    time.Duration
 	StreamMaxDuration   time.Duration
 
-	LibraryEnabled  bool
-	LibraryRoot     string
+	LibraryEnabled bool
+	LibraryRoot    string
+	// GuestRoot is where unauthenticated deliveries are staged. It must sit outside the
+	// member staging root and the static web root so neither accidental cleanup nor the
+	// file server can reach it.
+	GuestRoot       string
 	LibraryMaxBytes int64
 
 	AcquireWorkers  int
@@ -129,6 +133,7 @@ func Default() Config {
 		DownloadGrantTTL:       5 * time.Minute,
 		StreamMaxDuration:      30 * time.Minute,
 		LibraryRoot:            "library",
+		GuestRoot:              "guest",
 		LibraryMaxBytes:        100 << 30,
 		AcquireWorkers:         1,
 		DeliveryWorkers:        2,
@@ -229,6 +234,7 @@ func loadFrom(getenv func(string) string) (Config, error) {
 	setDuration("PLATFORM_STREAM_MAX_DURATION_SECONDS", &c.StreamMaxDuration)
 	setBool("PLATFORM_LIBRARY_ENABLED", &c.LibraryEnabled)
 	set("PLATFORM_LIBRARY_ROOT", &c.LibraryRoot)
+	set("PLATFORM_GUEST_ROOT", &c.GuestRoot)
 	setInt64("PLATFORM_LIBRARY_MAX_BYTES", &c.LibraryMaxBytes)
 	setInt("PLATFORM_ACQUIRE_WORKERS", &c.AcquireWorkers)
 	setInt("PLATFORM_DELIVERY_WORKERS", &c.DeliveryWorkers)

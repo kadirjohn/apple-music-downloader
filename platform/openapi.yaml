@@ -780,6 +780,99 @@ paths:
         "200": { description: "OK" }
         "401": { description: "No valid session" }
         "403": { description: "Permission, rights or CSRF refusal" }
+  "/guest/session":
+    post:
+      summary: "Resume or mint the visitor session (same-origin JSON only)"
+      security: []
+      responses:
+        "200": { description: "Session established; returns csrf_token, expires_at, limits" }
+        "403": { description: "Guest access is disabled" }
+        "429": { description: "Session minting is rate limited" }
+  "/guest/search":
+    post:
+      summary: "Search the guest-visible catalogue or resolve one Apple track link"
+      security:
+        - guest: []
+      responses:
+        "200": { description: "Results visible to unauthenticated visitors" }
+        "401": { description: "Guest session expired" }
+        "403": { description: "Guest access disabled or CSRF mismatch" }
+        "429": { description: "Search is rate limited" }
+  "/guest/requests":
+    post:
+      summary: "Admit one guest request (Idempotency-Key required)"
+      security:
+        - guest: []
+      responses:
+        "201": { description: "Request admitted or joined an in-flight job" }
+        "401": { description: "Guest session expired" }
+        "404": { description: "Track is not guest-eligible" }
+        "409": { description: "Idempotency key reused with a different body" }
+        "429": { description: "Active or daily guest limit reached" }
+    get:
+      summary: "List this visitor's active and recently finished requests"
+      security:
+        - guest: []
+      responses:
+        "200": { description: "Owned requests only" }
+        "401": { description: "Guest session expired" }
+  "/guest/requests/{request_id}":
+    get:
+      summary: "Read one owned guest request's state, position and expiry"
+      security:
+        - guest: []
+      responses:
+        "200": { description: "Request snapshot" }
+        "404": { description: "Unknown or foreign request (never disclosed)" }
+  "/guest/requests/{request_id}/cancel":
+    post:
+      summary: "Cancel an owned guest request (idempotent)"
+      security:
+        - guest: []
+      responses:
+        "200": { description: "Cancelled state" }
+        "404": { description: "Unknown or foreign request" }
+  "/guest/requests/{request_id}/download-grant":
+    post:
+      summary: "Mint a short-lived, session-bound download permission"
+      security:
+        - guest: []
+      responses:
+        "200": { description: "One-time grant URL and expiry" }
+        "409": { description: "File is not ready" }
+        "410": { description: "File expired" }
+  "/guest/downloads/{grant}":
+    get:
+      summary: "Stream a guest file for an active grant (200/206/416)"
+      security: []
+      responses:
+        "200": { description: "Whole file" }
+        "206": { description: "Partial content" }
+        "404": { description: "Grant not found" }
+        "410": { description: "Grant or file expired" }
+    head:
+      summary: "Headers for a guest file; never counts as a delivery"
+      security: []
+      responses:
+        "200": { description: "Headers only" }
+        "410": { description: "Grant or file expired" }
+  "/admin/settings/access":
+    get:
+      summary: "Read the public-access policy, eligible track count and share link"
+      security:
+        - session: []
+      responses:
+        "200": { description: "Current policy and version" }
+        "403": { description: "Requires admin:users:manage" }
+    put:
+      summary: "Save the public-access policy under a version check"
+      security:
+        - session: []
+      responses:
+        "200": { description: "Stored policy with the new version" }
+        "400": { description: "Missing login_required or out-of-range value" }
+        "403": { description: "Requires admin:users:manage" }
+        "409": { description: "Version already changed" }
   "/downloads/{grant}":
     get:
       summary: "Stream a granted download with one byte range"

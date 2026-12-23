@@ -58,6 +58,10 @@ type AcquisitionWorker struct {
 	// Events records state changes so SSE subscribers see job progress.
 	Events *events.Emitter
 	Now    func() time.Time
+	// GuestPublisher handles jobs sponsored by a guest. It is never added to Publishers:
+	// a guest job must not be able to fall back to Telegram or a persistent location,
+	// and keeping it out of the alternates map enforces that structurally.
+	GuestPublisher Publisher
 	// Wake is signalled when admission creates a job.
 	Wake <-chan struct{}
 	// Health returns the current maintenance mode.
@@ -297,6 +301,13 @@ func (w *AcquisitionWorker) publish(ctx context.Context, claim *queue.Claim, ass
 		_ = w.Staging.Remove(staged.Rel)
 		return err
 	}
+	// A guest-sponsored job has exactly one possible destination, whatever the operator's
+	// preset says. The guest publisher is chosen here rather than inside destinationMode
+	// so there is one unambiguous place where "guest bytes go to the guest root, never to
+	// Telegram, the library or the object store" is decided.
+	if IsGuestSponsor(claim.Job.Job.SponsorUserID) && w.GuestPublisher != nil {
+		mode = domain.ModeLocalEphemeral
+	}
 	// A fallback re-queue exists to produce a *temporary* web-visible copy of an asset
 	// whose native delivery failed, so it publishes ephemeral bytes even if the
 	// operator's preset would otherwise persist to the library. A normal all-web job
@@ -305,6 +316,13 @@ func (w *AcquisitionWorker) publish(ctx context.Context, claim *queue.Claim, ass
 		mode = domain.ModeLocalEphemeral
 	}
 	var publisher Publisher
+	// A guest job publishes through the guest publisher and nothing else. Returning here
+	// rather than setting a default keeps the member publishers out of reach entirely:
+	// there is no alternates entry, so no failure path can route a visitor's bytes into
+	// the library, the object store or Telegram.
+	if IsGuestSponsor(claim.Job.Job.SponsorUserID) && w.GuestPublisher != nil {
+		return w.publishGuest(ctx, claim, asset, staged)
+	}
 	// alternates keeps every publisher by capability so a failing native publish can
 	// still preserve the verified bytes for web delivery.
 	alternates := make(map[domain.DeliveryMode]Publisher, len(w.Publishers))
@@ -456,6 +474,11 @@ func (w *AcquisitionWorker) hasPublisher(mode domain.DeliveryMode) bool {
 // destinationMode picks the storage capability to publish into from the first request
 // attached to the job.
 func (w *AcquisitionWorker) destinationMode(ctx context.Context, jobID domain.JobID) (domain.DeliveryMode, error) {
+	// A guest job has no member request attached, so it has no preset to consult: its
+	// only possible destination is the guest staging root.
+	if owner, oerr := w.jobSponsor(ctx, jobID); oerr == nil && IsGuestSponsor(owner) {
+		return domain.ModeLocalEphemeral, nil
+	}
 	reqs, err := w.DB.RequestsForJob(ctx, jobID)
 	if err != nil {
 		return "", err
@@ -628,4 +651,73 @@ func recoverabilityFor(ctx context.Context, dbx *db.DB, asset domain.Asset, dura
 		return domain.RecoverSourceAvailable
 	}
 	return domain.RecoverLocationOnly
+}
+
+// jobSponsor reads a job's sponsor without loading the whole record.
+func (w *AcquisitionWorker) jobSponsor(ctx context.Context, jobID domain.JobID) (domain.UserID, error) {
+	var sponsor sql.NullString
+	if err := w.DB.SQL.QueryRowContext(ctx,
+		`SELECT sponsor_user_id FROM acquisition_jobs WHERE id = ?`, jobID).Scan(&sponsor); err != nil {
+		return "", err
+	}
+	if !sponsor.Valid {
+		return "", nil
+	}
+	return domain.UserID(sponsor.String), nil
+}
+
+// IsGuestSponsor reports whether a job belongs to the unauthenticated surface. A guest
+// job has no member sponsor at all, which is the only way a job reaches the guest
+// publisher: a member id always names a row in `users`, so the two cannot be confused.
+func IsGuestSponsor(id domain.UserID) bool { return id == "" }
+
+// publishGuest runs the publish step for a guest-sponsored job: verify the lease, hand
+// the bytes to the guest publisher, and end the job. It deliberately does not touch
+// request state, delivery jobs or events — those belong to the member surface, and a
+// guest has none of them.
+func (w *AcquisitionWorker) publishGuest(ctx context.Context, claim *queue.Claim, asset domain.Asset, staged StagedFile) error {
+	if ok, err := w.Sched.Heartbeat(ctx, claim); err != nil || !ok {
+		_ = w.Staging.Remove(staged.Rel)
+		return queue.ErrLeaseLost
+	}
+	now := w.now()
+	asset.ActualCodec = staged.Container
+	asset.Container = staged.Container
+	asset.MIMEType = staged.MIME
+	asset.Bytes = staged.Bytes
+	asset.SHA256 = staged.SHA256
+	asset.State = domain.AssetReady
+	asset.VerifiedAt = &now
+
+	err := w.DB.Tx(ctx, func(tx *sql.Tx) error {
+		_ = w.DB.SetRequestJobState(ctx, tx, claim.Job.Job.ID, domain.JobPublishing)
+		if err := db.MarkAssetVerified(ctx, tx, asset); err != nil {
+			return err
+		}
+		if err := w.GuestPublisher.Publish(ctx, tx, claim, asset, staged); err != nil {
+			return err
+		}
+		ok, terr := w.DB.TransitionJob(ctx, tx, claim.Job.Job.ID, claim.Token, claim.Gen,
+			[]domain.JobState{domain.JobRunning, domain.JobVerifying, domain.JobPublishing},
+			domain.JobReady, now, "")
+		if terr != nil {
+			return terr
+		}
+		if !ok {
+			return queue.ErrLeaseLost
+		}
+		return nil
+	})
+	if err != nil {
+		_ = w.Staging.Remove(staged.Rel)
+		if errors.Is(err, queue.ErrLeaseLost) {
+			return err
+		}
+		w.log().Error("guest publish failed", "job", claim.Job.Job.ID, "error", err)
+		w.release(claim, domain.JobRetryWait, "publish_failed", 15*time.Second)
+		return nil
+	}
+	_ = w.Staging.Remove(staged.Rel)
+	w.log().Info("guest acquisition ready", "job", claim.Job.Job.ID, "bytes", asset.Bytes)
+	return nil
 }

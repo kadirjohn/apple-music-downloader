@@ -416,6 +416,7 @@ func (s *Server) handleAdminPolicyPatch(w http.ResponseWriter, r *http.Request) 
 		AllowedTelegram              *bool  `json:"allowed_telegram"`
 		AllowRemoteRetention         *bool  `json:"allow_remote_retention"`
 		AllowLocalLibraryRetention   *bool  `json:"allow_local_library_retention"`
+		AllowGuestDownload           *bool  `json:"allow_guest_download"`
 		SourceAuthorizationRef       string `json:"source_authorization_ref"`
 		DistributionAuthorizationRef string `json:"distribution_authorization_ref"`
 		ExpiresAt                    string `json:"expires_at"`
@@ -454,6 +455,9 @@ func (s *Server) handleAdminPolicyPatch(w http.ResponseWriter, r *http.Request) 
 	if in.AllowLocalLibraryRetention != nil {
 		next.AllowLocalLibraryRetention = *in.AllowLocalLibraryRetention
 	}
+	if in.AllowGuestDownload != nil {
+		next.AllowGuestDownload = *in.AllowGuestDownload
+	}
 	if in.SourceAuthorizationRef != "" {
 		next.SourceAuthorizationRef = in.SourceAuthorizationRef
 	}
@@ -484,6 +488,7 @@ func (s *Server) handleAdminPolicyPatch(w http.ResponseWriter, r *http.Request) 
 		AllowedWeb:                   next.AllowedWeb, AllowedTelegram: next.AllowedTelegram,
 		AllowRemoteRetention:       next.AllowRemoteRetention,
 		AllowLocalLibraryRetention: next.AllowLocalLibraryRetention,
+		AllowGuestDownload:         next.AllowGuestDownload,
 		ExpiresAt:                  next.ExpiresAt, ReviewedBy: next.ReviewedBy, ReviewedAt: next.ReviewedAt,
 	}); err != nil {
 		s.serverError(w, r, err)

@@ -44,6 +44,13 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 		s.serverError(w, r, err)
 		return
 	}
+	// The login requirement is the only access fact the public status exposes. A client
+	// that receives no field at all must treat it as required, so a partial or failed
+	// response can never be read as "open to everyone".
+	access, aerr := s.DB.AccessSettings(r.Context())
+	if aerr != nil {
+		access = domain.DefaultAccess()
+	}
 	// Deliberately public-safe: no provider ids, accounts or error bodies.
 	status := "normal"
 	switch {
@@ -61,6 +68,7 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 		"cache_delivery":     st.CacheDeliveryAllowed(),
 		"delivery_modes":     sp.Capabilities,
 		"public_url":         s.PublicURL(r),
+		"login_required":     access.LoginRequired,
 	})
 }
 

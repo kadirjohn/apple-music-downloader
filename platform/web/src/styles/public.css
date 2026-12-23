@@ -1,0 +1,947 @@
+/* The public surface.
+   A visitor arrives from a link, on a phone, with one question: can I get this song?
+   So the page is built around one search surface and one result, not a dashboard.
+   Every value here reads from the shared token layer, so light and dark both work and
+   the member screens stay visually related. The few tokens this file defines are scoped
+   to .public-shell: the public page may be warmer and more spacious than the console
+   without changing anything an operator sees. */
+
+.public-shell {
+  /* The mobile detail sheet is `position: fixed` with `right: 0`; on a page with a
+     vertical scrollbar that edge sits a scrollbar-width past the viewport and registers
+     as horizontal overflow. Clipping the axis is the correct fix — the sheet's own
+     internal scrolling is vertical and unaffected. */
+  overflow-x: clip;
+  /* A single warm/cool pair per theme, so the accent has one job: the primary action. */
+  --pub-accent: #d8394f;
+  --pub-accent-hover: #ec4a60;
+  --pub-accent-soft: rgba(216, 57, 79, 0.12);
+  --pub-accent-contrast: #ffffff;
+
+  /* The page is a reading surface: generous but bounded. */
+  --pub-max: 1080px;
+  --pub-gutter: clamp(20px, 4vw, 40px);
+  --pub-header-h: 64px;
+
+  /* Type that holds up at 320px and reads calmly at 1440px. */
+  --pub-title: clamp(30px, 4.4vw, 52px);
+  --pub-title-lead: 1.08;
+
+  min-height: 100%;
+  background: var(--bg);
+  color: var(--text);
+}
+
+:root[data-theme='light'] .public-shell {
+  --pub-accent: #c2213a;
+  --pub-accent-hover: #a81b31;
+  --pub-accent-soft: rgba(194, 33, 58, 0.09);
+  --pub-accent-contrast: #ffffff;
+}
+
+/* ---------------------------------------------------------------- header -- */
+
+.pub-header {
+  position: sticky;
+  top: 0;
+  z-index: var(--z-header);
+  height: var(--pub-header-h);
+  display: flex;
+  align-items: center;
+  gap: var(--s-4);
+  padding: 0 var(--pub-gutter);
+  background: color-mix(in srgb, var(--bg) 88%, transparent);
+  backdrop-filter: saturate(160%) blur(12px);
+  border-bottom: 1px solid var(--border);
+}
+
+.pub-header .brand {
+  margin-right: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: var(--text);
+  text-decoration: none;
+}
+
+.pub-header .brand-mark {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: var(--pub-accent);
+  color: var(--pub-accent-contrast);
+}
+
+.pub-nav {
+  display: flex;
+  align-items: center;
+  gap: var(--s-1);
+}
+
+.pub-nav a,
+.pub-nav button {
+  /* 44px tall so a thumb can hit it; the visual pill is smaller than the target. */
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+  padding: 0 var(--s-3);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-dim);
+  font: inherit;
+  font-size: var(--text-sm);
+  text-decoration: none;
+  cursor: pointer;
+  transition: color var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease);
+}
+
+.pub-nav a:hover,
+.pub-nav button:hover {
+  color: var(--text);
+  background: var(--surface-2);
+  text-decoration: none;
+}
+
+.pub-nav a[aria-current='page'] {
+  color: var(--text);
+  background: var(--surface-2);
+}
+
+.pub-icon-btn {
+  width: 44px;
+  padding: 0;
+  justify-content: center;
+}
+
+.pub-count {
+  display: inline-grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: var(--radius-pill);
+  background: var(--pub-accent);
+  color: var(--pub-accent-contrast);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+/* ------------------------------------------------------------------ hero -- */
+
+.pub-main {
+  max-width: var(--pub-max);
+  margin: 0 auto;
+  padding: var(--s-6) var(--pub-gutter) 96px;
+}
+
+.pub-hero {
+  position: relative;
+  /* Enough room above the title that it sits in the upper third with the search, not
+     floating at the very top with a screen of nothing beneath. */
+  padding: clamp(40px, 9vh, 88px) 0 var(--s-6);
+  overflow: visible;
+}
+
+/* The empty state's one decorative idea: a record seen close up, mostly off the right
+   edge. Aria-hidden, pure CSS, no image request, and it sits *behind* the search surface
+   (z-index 0 vs the form's 1) rather than across its border. */
+.pub-hero::after {
+  content: '';
+  position: absolute;
+  right: clamp(-180px, -8vw, -70px);
+  top: -8%;
+  width: clamp(180px, 30vw, 320px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background:
+    repeating-radial-gradient(circle, transparent 0 9px, var(--border) 9px 10px),
+    radial-gradient(circle, var(--surface-2) 0 27%, transparent 28%),
+    radial-gradient(circle, var(--surface-2) 0 100%);
+  opacity: 0.35;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.pub-hero.is-searching::after {
+  opacity: 0.18;
+}
+
+.pub-title {
+  position: relative;
+  z-index: 1;
+  margin: 0 0 var(--s-4);
+  font-size: var(--pub-title);
+  line-height: var(--pub-title-lead);
+  letter-spacing: -0.028em;
+  font-weight: 700;
+  max-width: 16ch;
+  text-wrap: balance;
+}
+
+.pub-hero.is-searching {
+  padding-top: var(--s-4);
+  padding-bottom: var(--s-4);
+}
+
+.pub-hero.is-searching .pub-title {
+  font-size: clamp(20px, 2.2vw, 26px);
+  margin-bottom: var(--s-3);
+  max-width: none;
+}
+
+.pub-lede {
+  position: relative;
+  z-index: 1;
+  margin: 0 0 var(--s-6);
+  color: var(--text-dim);
+  font-size: var(--text-md);
+  max-width: 46ch;
+}
+
+/* ---------------------------------------------------------------- search -- */
+
+.pub-search {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  padding: var(--s-2);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow);
+  transition: border-color var(--dur) var(--ease), box-shadow var(--dur) var(--ease);
+}
+
+.pub-search:focus-within {
+  border-color: var(--pub-accent);
+  box-shadow: 0 0 0 3px var(--pub-accent-soft), var(--shadow);
+}
+
+.pub-search .search-glyph {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  color: var(--text-faint);
+  flex: none;
+}
+
+.pub-search input {
+  flex: 1;
+  min-width: 0;
+  height: 44px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  /* 16px minimum: anything smaller makes iOS zoom the page on focus. */
+  font-size: 16px;
+  outline: none;
+}
+
+.pub-search input::placeholder {
+  color: var(--text-faint);
+}
+
+.pub-search input::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+}
+
+.pub-paste {
+  flex: none;
+  min-height: 40px;
+  padding: 0 var(--s-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-dim);
+  font: inherit;
+  font-size: var(--text-sm);
+  cursor: pointer;
+  transition: color var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease);
+}
+
+.pub-paste:hover {
+  color: var(--text);
+  background: var(--surface-2);
+}
+
+.pub-submit {
+  flex: none;
+  min-height: 44px;
+  padding: 0 var(--s-5);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: var(--pub-accent);
+  color: var(--pub-accent-contrast);
+  font: inherit;
+  font-size: var(--text-base);
+  font-weight: 600;
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease), opacity var(--dur-fast) var(--ease);
+}
+
+.pub-submit:hover:not(:disabled) {
+  background: var(--pub-accent-hover);
+}
+
+.pub-submit:disabled {
+  /* A neutral, not a faded crimson. Dimming the brand colour to 0.45 produced a washed
+     pink that read as a rendering fault; keeping it crimson at any readable opacity
+     would suggest the action is available. A flat surface says "nothing to search yet"
+     and keeps the enabled state visibly different. */
+  background: var(--surface-3);
+  color: var(--text-faint);
+  opacity: 1;
+  cursor: not-allowed;
+}
+
+/* A detected link swaps the submit's label, so the action says what will happen. */
+.pub-search.is-link .search-glyph {
+  color: var(--pub-accent);
+}
+
+/* ----------------------------------------------------------------- error -- */
+
+.pub-error {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s-2);
+  margin-top: var(--s-3);
+  padding: var(--s-3) var(--s-4);
+  border-radius: var(--radius);
+  background: var(--err-soft);
+  color: var(--text);
+  font-size: var(--text-sm);
+  border: 1px solid color-mix(in srgb, var(--err) 30%, transparent);
+}
+
+.pub-error svg {
+  flex: none;
+  color: var(--err);
+  margin-top: 1px;
+}
+
+/* --------------------------------------------------------------- results -- */
+
+.pub-results {
+  margin-top: var(--s-4);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s-5);
+}
+
+/* The two-column layout only appears once there is a selection to show; an empty panel
+   on the right would be a hole in the page. */
+.pub-results.has-selection {
+  grid-template-columns: minmax(0, 1fr) 340px;
+}
+
+.pub-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.pub-result {
+  display: grid;
+  /* minmax(0, 1fr) is what stops a long title from poisoning the row: without it the
+     text column grows to its content and the trailing detail is pushed off-screen. */
+  grid-template-columns: 52px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--s-3);
+  width: 100%;
+  /* The border is always present, transparent when unselected: adding it on selection
+     would grow the box and shove the trailing pill past the row's edge. */
+  padding: var(--s-2);
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  box-sizing: border-box;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease);
+}
+
+.pub-result:hover {
+  background: var(--surface-2);
+}
+
+.pub-result[aria-selected='true'] {
+  background: var(--surface);
+  border-color: var(--border);
+  box-shadow: inset 2px 0 0 var(--pub-accent);
+}
+
+.pub-result .cover {
+  width: 52px;
+  height: 52px;
+  border-radius: 8px;
+  flex: none;
+}
+
+.pub-result .meta {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.pub-result .title,
+.pub-result .sub {
+  /* min-width:0 plus ellipsis keeps a 200-character title from widening the grid. */
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pub-result .title {
+  font-weight: 600;
+  font-size: var(--text-base);
+}
+
+.pub-result .sub {
+  font-size: var(--text-sm);
+  color: var(--text-dim);
+}
+
+.pub-result .tail {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  color: var(--text-faint);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+  /* The row is an inline-size grid track, so the tail must be allowed to size itself
+     instead of shrinking into the metadata column — otherwise the format pill is clipped
+     at the row's edge, which is exactly what happened at 1440. */
+  flex: none;
+  justify-self: end;
+  padding-right: var(--s-1);
+}
+
+.pub-format {
+  padding: 2px 7px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  color: var(--text-dim);
+  font-size: var(--text-xs);
+  letter-spacing: 0.04em;
+}
+
+/* --------------------------------------------------------------- detail -- */
+
+.pub-detail {
+  position: sticky;
+  top: calc(var(--pub-header-h) + var(--s-4));
+  align-self: start;
+  padding: var(--s-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-3);
+}
+
+.pub-detail .cover {
+  /* A 340px-wide panel with a full-bleed square would be a third of the viewport; capping
+     the art keeps the title and the action in the first screenful. */
+  width: min(100%, 240px);
+  aspect-ratio: 1;
+  border-radius: var(--radius);
+  height: auto;
+  align-self: center;
+}
+
+.pub-detail h2 {
+  font-size: var(--text-lg);
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.pub-detail .who {
+  color: var(--text-dim);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+.pub-detail .specs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+  font-size: var(--text-sm);
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.pub-keep {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s-2);
+  padding: var(--s-2) 0;
+  font-size: var(--text-sm);
+  color: var(--text-dim);
+  cursor: pointer;
+}
+
+.pub-keep input {
+  margin-top: 3px;
+  width: 16px;
+  height: 16px;
+  accent-color: var(--pub-accent);
+  flex: none;
+}
+
+.pub-detail .primary,
+.pub-detail .btn-download {
+  width: 100%;
+  min-height: 44px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: var(--pub-accent);
+  color: var(--pub-accent-contrast);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s-2);
+  transition: background var(--dur-fast) var(--ease);
+}
+
+.pub-detail .primary:hover:not(:disabled) {
+  background: var(--pub-accent-hover);
+}
+
+.pub-detail .primary:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* ---------------------------------------------------------------- queue --- */
+
+.pub-queue {
+  margin-top: var(--s-6);
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-3);
+}
+
+.pub-section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--s-3);
+}
+
+.pub-section-head h2 {
+  font-size: var(--text-md);
+  font-weight: 650;
+}
+
+.pub-section-head a {
+  font-size: var(--text-sm);
+  color: var(--text-dim);
+}
+
+.pub-item {
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--s-3);
+  padding: var(--s-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.pub-item .cover {
+  width: 56px;
+  height: 56px;
+  border-radius: 8px;
+}
+
+.pub-item .meta {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.pub-item .title,
+.pub-item .sub {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pub-item .title {
+  font-weight: 600;
+}
+
+.pub-item .sub {
+  color: var(--text-dim);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.pub-item .actions {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+}
+
+.pub-btn {
+  min-height: 40px;
+  padding: 0 var(--s-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-sm);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+  transition: background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease);
+}
+
+.pub-btn:hover {
+  background: var(--surface-2);
+}
+
+.pub-btn.solid {
+  background: var(--pub-accent);
+  border-color: transparent;
+  color: var(--pub-accent-contrast);
+  font-weight: 600;
+}
+
+.pub-btn.solid:hover {
+  background: var(--pub-accent-hover);
+}
+
+.pub-btn.danger {
+  color: var(--err);
+  border-color: color-mix(in srgb, var(--err) 35%, transparent);
+}
+
+.pub-btn.quiet {
+  border-color: transparent;
+  color: var(--text-dim);
+}
+
+.pub-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* A steady, non-looping bar: a progress value is real data, so it must not pretend. */
+.pub-progress {
+  height: 3px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-3);
+  overflow: hidden;
+}
+
+.pub-progress span {
+  display: block;
+  height: 100%;
+  background: var(--pub-accent);
+  transition: width 220ms var(--ease);
+}
+
+/* -------------------------------------------------------------- device ---- */
+
+.pub-device-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--s-3);
+  margin-bottom: var(--s-4);
+}
+
+.pub-device-head h1 {
+  font-size: var(--text-2xl);
+  letter-spacing: -0.02em;
+}
+
+.pub-device-head .sub {
+  color: var(--text-dim);
+  font-size: var(--text-sm);
+  max-width: 56ch;
+}
+
+.pub-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--s-2);
+  padding: var(--s-7) var(--s-4);
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-lg);
+  color: var(--text-dim);
+  text-align: center;
+}
+
+.pub-empty strong {
+  color: var(--text);
+  font-size: var(--text-md);
+}
+
+/* ---------------------------------------------------------------- start -- */
+/* The pre-search state. Three steps, each on one line at 1280 DIP, so the page
+   explains itself without becoming a landing page that buries the search box. */
+.pub-start {
+  display: grid;
+  gap: var(--s-4);
+  max-width: 640px;
+}
+
+.pub-steps {
+  display: grid;
+  gap: var(--s-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pub-steps li {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr);
+  align-items: start;
+  gap: var(--s-3);
+}
+
+.pub-step-glyph {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-dim);
+}
+
+.pub-steps li > span:last-child {
+  display: grid;
+  gap: 2px;
+  padding-top: 5px;
+}
+
+.pub-steps strong {
+  color: var(--text);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.pub-steps .small {
+  color: var(--text-faint);
+  /* One line each at 1280: no wrapping, so the three steps stay scannable. */
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pub-start-note {
+  margin: 0;
+  padding-left: calc(32px + var(--s-3));
+  color: var(--text-faint);
+  font-size: var(--text-sm);
+}
+
+@media (max-width: 720px) {
+  /* Narrow screens cannot hold a single-line step; let them wrap rather than clip. */
+  .pub-steps .small {
+    white-space: normal;
+  }
+
+  .pub-start-note {
+    padding-left: 0;
+  }
+}
+
+/* --------------------------------------------------------------- mobile --- */
+
+@media (max-width: 880px) {
+  .pub-results.has-selection {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* The paste button becomes its glyph alone, as intended: at phone widths the word
+     squeezed the input until the placeholder was cut mid-word. The button keeps its
+     explicit aria-label, so the control is still named for assistive tech. */
+  .pub-paste span {
+    display: none;
+  }
+
+  .pub-paste {
+    padding: 0 var(--s-2);
+  }
+
+  /* On a phone the detail becomes a sheet anchored to the bottom, so the list stays
+     visible above it and the primary action is reachable with a thumb. Its children form
+     a compact grid: cover and title side by side, then specs, the keep switch, the action
+     and a close button — short enough that the action needs no scrolling. */
+  .pub-detail {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    top: auto;
+    z-index: var(--z-pop);
+    max-height: 82vh;
+    overflow-y: auto;
+    overflow-x: hidden;
+    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+    border-bottom: 0;
+    box-shadow: var(--shadow-lg);
+    padding-bottom: max(var(--s-4), env(safe-area-inset-bottom));
+    animation: sheet-in 180ms var(--ease);
+    display: grid;
+    grid-template-columns: 72px minmax(0, 1fr);
+    grid-template-areas:
+      'cover head'
+      'specs specs'
+      'keep keep'
+      'action action'
+      'close close';
+    align-items: center;
+    column-gap: var(--s-3);
+    row-gap: var(--s-3);
+  }
+
+  .pub-detail > .cover {
+    grid-area: cover;
+    width: 72px;
+    aspect-ratio: 1;
+    height: 72px;
+    border-radius: 10px;
+  }
+
+  .pub-detail > .cover + div {
+    grid-area: head;
+    min-width: 0;
+  }
+
+  .pub-detail > .specs {
+    grid-area: specs;
+  }
+
+  .pub-detail > .pub-keep {
+    grid-area: keep;
+    padding: 0;
+  }
+
+  .pub-detail > .primary {
+    grid-area: action;
+  }
+
+  .pub-detail > .sheet-close {
+    grid-area: close;
+    justify-self: center;
+  }
+
+  .pub-detail h2 {
+    font-size: var(--text-md);
+  }
+
+  .pub-sheet-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: calc(var(--z-pop) - 1);
+    /* A thin scrim, not a blackout: the row the visitor tapped must stay recognisable
+       above the sheet, otherwise the sheet appears to be about nothing. */
+    background: color-mix(in srgb, var(--text) 14%, transparent);
+    backdrop-filter: blur(1px);
+    animation: fade-in 140ms var(--ease);
+  }
+
+  .pub-header {
+    padding: 0 var(--s-4);
+  }
+
+  .pub-main {
+    padding: var(--s-4) var(--s-4) 120px;
+  }
+
+  .pub-result {
+    grid-template-columns: 48px minmax(0, 1fr) auto;
+    padding: var(--s-2) var(--s-1);
+  }
+
+  .pub-result .cover {
+    width: 48px;
+    height: 48px;
+  }
+
+  /* The row's own metadata is what matters on a narrow screen; the trailing duration
+     moves out so it cannot squeeze the text. */
+  .pub-result .tail .duration {
+    display: none;
+  }
+
+  .pub-item {
+    grid-template-columns: 48px minmax(0, 1fr);
+    grid-template-areas:
+      'cover meta'
+      'actions actions';
+    row-gap: var(--s-2);
+  }
+
+  .pub-item .cover {
+    grid-area: cover;
+    width: 48px;
+    height: 48px;
+  }
+
+  .pub-item .meta {
+    grid-area: meta;
+  }
+
+  .pub-item .actions {
+    grid-area: actions;
+    justify-content: flex-end;
+  }
+}
+
+/* The member app hides the wordmark on narrow screens to save header space; the public
+   page has room (its nav is three items), and a visitor who just arrived benefits from
+   knowing whose site this is. Scoped so the console keeps its compact header. */
+@media (max-width: 720px) {
+  .pub-header .brand span {
+    display: inline;
+  }
+}
+
+/* The desktop layout has no backdrop and no close button: the panel is a column, not an
+   overlay, so dismissing it would be meaningless. */
+@media (min-width: 881px) {
+  .pub-sheet-backdrop,
+  .sheet-close {
+    display: none;
+  }
+}
+
+

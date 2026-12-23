@@ -308,15 +308,15 @@ func UpsertTrackRights(ctx context.Context, tx DBTX, r TrackRights) error {
 
 const policyCols = `id, scope_key, version, status, source_authorization_ref,
 	distribution_authorization_ref, allowed_web, allowed_telegram, allow_remote_retention,
-	allow_local_library_retention, expires_at, reviewed_by, reviewed_at`
+	allow_local_library_retention, allow_guest_download, expires_at, reviewed_by, reviewed_at`
 
 func scanPolicy(row interface{ Scan(...any) error }) (domain.RightsPolicy, error) {
 	var p domain.RightsPolicy
-	var web, tg, remote, lib int
+	var web, tg, remote, lib, guest int
 	var expires, reviewed sql.NullInt64
 	var reviewedBy string
 	err := row.Scan(&p.ID, &p.ScopeKey, &p.Version, &p.Status, &p.SourceAuthorizationRef,
-		&p.DistributionAuthorizationRef, &web, &tg, &remote, &lib, &expires, &reviewedBy, &reviewed)
+		&p.DistributionAuthorizationRef, &web, &tg, &remote, &lib, &guest, &expires, &reviewedBy, &reviewed)
 	if errors.Is(err, sql.ErrNoRows) {
 		return p, ErrNotFound
 	}
@@ -325,6 +325,7 @@ func scanPolicy(row interface{ Scan(...any) error }) (domain.RightsPolicy, error
 	}
 	p.AllowedWeb, p.AllowedTelegram = web == 1, tg == 1
 	p.AllowRemoteRetention, p.AllowLocalLibraryRetention = remote == 1, lib == 1
+	p.AllowGuestDownload = guest == 1
 	p.ExpiresAt, p.ReviewedAt = MSFromNull(expires), MSFromNull(reviewed)
 	p.ReviewedBy = reviewedBy
 	return p, nil
@@ -335,11 +336,13 @@ func (d *DB) CreateRightsPolicy(ctx context.Context, p domain.RightsPolicy) erro
 	_, err := d.SQL.ExecContext(ctx, `
 		INSERT INTO rights_policies (id, scope_key, version, status, source_authorization_ref,
 		 distribution_authorization_ref, allowed_web, allowed_telegram, allow_remote_retention,
-		 allow_local_library_retention, notes, expires_at, reviewed_by, reviewed_at, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?)`,
+		 allow_local_library_retention, allow_guest_download, notes, expires_at, reviewed_by,
+		 reviewed_at, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?)`,
 		p.ID, p.ScopeKey, p.Version, p.Status, p.SourceAuthorizationRef,
 		p.DistributionAuthorizationRef, boolInt(p.AllowedWeb), boolInt(p.AllowedTelegram),
 		boolInt(p.AllowRemoteRetention), boolInt(p.AllowLocalLibraryRetention),
+		boolInt(p.AllowGuestDownload),
 		NullMS(p.ExpiresAt), p.ReviewedBy, NullMS(p.ReviewedAt), NowMS())
 	return err
 }

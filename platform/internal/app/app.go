@@ -26,6 +26,8 @@ import (
 	"github.com/kadirjohn/amdl-platform/internal/delivery"
 	"github.com/kadirjohn/amdl-platform/internal/domain"
 	"github.com/kadirjohn/amdl-platform/internal/events"
+	"github.com/kadirjohn/amdl-platform/internal/guest"
+	"github.com/kadirjohn/amdl-platform/internal/guestadapter"
 	"github.com/kadirjohn/amdl-platform/internal/ids"
 	"github.com/kadirjohn/amdl-platform/internal/ingest"
 	"github.com/kadirjohn/amdl-platform/internal/limits"
@@ -236,10 +238,35 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		})
 	}
 
+	guestRoot := cfg.GuestRoot
+	if guestRoot == "" {
+		guestRoot = filepath.Join(filepath.Dir(cfg.DBPath), "guest")
+	}
+	guestWS, err := guest.Open(filepath.Join(filepath.Dir(cfg.DBPath), "platform.guest.db"))
+	if err != nil {
+		return nil, fmt.Errorf("guest workspace: %w", err)
+	}
+	// Guest workspace: a separate SQLite file beside the platform database, so a backup
+	// snapshot of member metadata can never contain a visitor's session or request.
+	guestSrc := &guestadapter.Main{DB: d, Now: utcNow,
+		LibraryEnabled: func() bool { return cfg.LibraryEnabled }}
+	guestStore := guest.New(guestWS, guestSrc, utcNow)
+	guestPublisher := &guestadapter.GuestPublisher{
+		DB: d, Guests: guestStore, Root: guestRoot, MemberStaging: staging, Now: utcNow,
+		ReadyTTL: func() time.Duration {
+			settings, serr := d.AccessSettings(context.Background())
+			if serr != nil || settings.GuestReadyTTLSeconds <= 0 {
+				return 10 * time.Minute
+			}
+			return time.Duration(settings.GuestReadyTTLSeconds) * time.Second
+		},
+	}
+
 	acq := &workers.AcquisitionWorker{
 		DB: d, Logger: log, Sched: sched, Providers: registry, Staging: staging,
 		Limits: limitEngine, Publishers: publishers, MaxFileBytes: cfg.MaxStagingFileBytes,
-		EphemeralTTL: cfg.EphemeralReadyTTL, Events: emitter, Now: utcNow, Wake: wake,
+		GuestPublisher: guestPublisher,
+		EphemeralTTL:   cfg.EphemeralReadyTTL, Events: emitter, Now: utcNow, Wake: wake,
 		Maintenance: func(ctx context.Context) (domain.MaintenanceMode, error) {
 			st, err := maintSvc.Current(ctx)
 			return st.Mode, err
@@ -311,10 +338,13 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		Backups: backupSvc, Staging: staging, AMDL: amdlClient, Log: log, Now: utcNow,
 		WebDir: cfg.WebDir, SecureCookies: cfg.SecureCookies || cfg.IsProduction(),
 		WakeAcquisition: wakeFn, TelegramStore: tgStore, Vault: vault,
+		PublicBase: cfg.PublicBase(),
+		Guests:     guestStore, GuestMain: guestSrc, GuestFiles: guestPublisher,
 		Ingest: &ingest.Service{DB: d, Staging: staging, MaxBytes: cfg.MaxStagingFileBytes, Now: utcNow},
 	})
 
-	janitor := &workers.Janitor{DB: d, Staging: staging, Now: utcNow, Logger: log}
+	janitor := &workers.Janitor{DB: d, Staging: staging, Now: utcNow, Logger: log,
+		Guests: guestStore, GuestRoot: guestRoot}
 	healthChecker := &cache.Checker{DB: d, Staging: staging, Now: utcNow, Logger: log, Batch: 200}
 
 	// Delivery pipeline: resolves the bot client, target and caption, then sends.

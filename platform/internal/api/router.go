@@ -1,0 +1,168 @@
+package api
+
+import (
+	"log/slog"
+	"net/http"
+	"time"
+
+	"github.com/kadirjohn/amdl-platform/internal/auth"
+	"github.com/kadirjohn/amdl-platform/internal/backup"
+	"github.com/kadirjohn/amdl-platform/internal/catalog"
+	"github.com/kadirjohn/amdl-platform/internal/db"
+	"github.com/kadirjohn/amdl-platform/internal/delivery"
+	"github.com/kadirjohn/amdl-platform/internal/events"
+	"github.com/kadirjohn/amdl-platform/internal/ingest"
+	"github.com/kadirjohn/amdl-platform/internal/maintenance"
+	"github.com/kadirjohn/amdl-platform/internal/metrics"
+	"github.com/kadirjohn/amdl-platform/internal/providers/amdl"
+	"github.com/kadirjohn/amdl-platform/internal/rbac"
+	"github.com/kadirjohn/amdl-platform/internal/requests"
+	"github.com/kadirjohn/amdl-platform/internal/secrets"
+	"github.com/kadirjohn/amdl-platform/internal/storage/ephemeral"
+	"github.com/kadirjohn/amdl-platform/internal/storage/objectstore"
+	"github.com/kadirjohn/amdl-platform/internal/telegram"
+	"github.com/kadirjohn/amdl-platform/internal/workers"
+)
+
+// Server wires the API handlers to services. Every dependency is an interface-typed
+// service or a concrete store; handlers never reach outside these fields.
+type Server struct {
+	DB            *db.DB
+	Auth          *auth.Service
+	Catalog       *catalog.Service
+	Requests      *requests.Service
+	Grants        *delivery.GrantService
+	Fallback      *delivery.FallbackService
+	Events        *events.Store
+	Hub           *events.Hub
+	Maintenance   *maintenance.Service
+	Metrics       *metrics.Service
+	Limits        *workers.LimitEngine
+	Backups       *backup.Service
+	Staging       *ephemeral.Store
+	Ingest        *ingest.Service
+	AMDL          *amdl.Client
+	Log           *slog.Logger
+	Now           func() time.Time
+	WebDir        string
+	SecureCookies bool
+	// WakeAcquisition nudges the acquisition worker after an operator action.
+	WakeAcquisition func()
+	// RemoteStore is the optional object store backing the Remote Web capability.
+	RemoteStore       *objectstore.Store
+	RemoteEndpoint    string
+	RemoteBucket      string
+	RemoteRegion      string
+	RemoteConfigKnown bool
+	// TelegramStore, Vault and the client factory drive bot/target onboarding.
+	TelegramStore     *telegram.Store
+	Vault             *secrets.Vault
+	telegramClient    func(token, baseURL string) (telegram.Client, error)
+	telegramLocalBase string
+
+	log    *slog.Logger
+	access *accessRing
+}
+
+// NewServer constructs the server.
+func NewServer(deps Server) *Server {
+	tmp := deps
+	s := &tmp
+	if s.Log == nil {
+		s.Log = slog.Default()
+	}
+	s.log = s.Log
+	if s.Now == nil {
+		s.Now = func() time.Time { return time.Now().UTC() }
+	}
+	if s.access == nil {
+		s.access = &accessRing{}
+	}
+	return s
+}
+
+// Handler assembles the full middleware chain and routes.
+func (s *Server) Handler() http.Handler {
+	mux := http.NewServeMux()
+
+	// Health + internal metrics.
+	mux.HandleFunc("GET /healthz", s.handleHealthz)
+	mux.HandleFunc("GET /readyz", s.handleReadyz)
+	mux.HandleFunc("GET /metrics", s.handleMetrics)
+
+	// Auth.
+	mux.HandleFunc("POST /api/platform/v1/auth/login", s.handleLogin)
+	mux.HandleFunc("POST /api/platform/v1/auth/logout", requireAuth(s.handleLogout))
+	mux.HandleFunc("GET /api/platform/v1/auth/me", s.handleMe)
+	mux.HandleFunc("POST /api/platform/v1/auth/invite/accept", s.handleAcceptInvite)
+	mux.HandleFunc("POST /api/platform/v1/auth/password/change", requireAuth(s.handleChangePassword))
+
+	// Public status and catalog.
+	mux.HandleFunc("GET /api/platform/v1/status", s.handleStatus)
+	mux.HandleFunc("GET /api/platform/v1/catalog/search", requirePerm(rbac.PermCatalogRead, s.handleSearch))
+	mux.HandleFunc("POST /api/platform/v1/catalog/resolve", requirePerm(rbac.PermCatalogRead, s.handleResolve))
+	mux.HandleFunc("GET /api/platform/v1/catalog/tracks/{track_id}", requirePerm(rbac.PermCatalogRead, s.handleTrack))
+	mux.HandleFunc("GET /api/platform/v1/catalog/tracks/{track_id}/profiles", requirePerm(rbac.PermCatalogRead, s.handleTrackProfiles))
+
+	// Requests.
+	mux.HandleFunc("POST /api/platform/v1/requests", requirePerm(rbac.PermRequestsCreate, s.handleCreateRequest))
+	mux.HandleFunc("POST /api/platform/v1/requests/batch", requirePerm(rbac.PermRequestsCreate, s.handleCreateBatch))
+	mux.HandleFunc("GET /api/platform/v1/requests", requirePerm(rbac.PermRequestsReadOwn, s.handleListRequests))
+	mux.HandleFunc("GET /api/platform/v1/requests/{request_id}", requirePerm(rbac.PermRequestsReadOwn, s.handleGetRequest))
+	mux.HandleFunc("POST /api/platform/v1/requests/{request_id}/cancel", requirePerm(rbac.PermRequestsCancelOwn, s.handleCancelRequest))
+	mux.HandleFunc("POST /api/platform/v1/requests/{request_id}/fallback", requirePerm(rbac.PermRequestsCreate, s.handleFallback))
+	mux.HandleFunc("GET /api/platform/v1/requests/{request_id}/deliveries", requirePerm(rbac.PermRequestsReadOwn, s.handleRequestDeliveries))
+	mux.HandleFunc("POST /api/platform/v1/requests/{request_id}/download-grant", requirePerm(rbac.PermDeliveryWeb, s.handleDownloadGrant))
+
+	// Downloads.
+	mux.HandleFunc("GET /api/platform/v1/downloads/{grant}", s.handleDownload)
+	mux.HandleFunc("HEAD /api/platform/v1/downloads/{grant}", s.handleDownload)
+
+	// Account.
+	mux.HandleFunc("GET /api/platform/v1/me/limits", requireAuth(s.handleMyLimits))
+	mux.HandleFunc("POST /api/platform/v1/me/data-deletion-request", requireAuth(s.handleDataDeletion))
+
+	// Events (SSE).
+	mux.HandleFunc("GET /api/platform/v1/events", requireAuth(s.handleSSE))
+
+	// Admin.
+	s.adminRoutes(mux)
+	s.ingestRoutes(mux)
+	s.telegramAccountRoutes(mux)
+	s.publicActionRoutes(mux)
+	s.adminReadRoutes(mux)
+	s.adminLibraryRoutes(mux)
+	s.telegramRoutes(mux)
+	s.remoteRoutes(mux)
+	s.deliveryRoutes(mux)
+
+	// SPA + static.
+	mux.Handle("/", s.spaHandler())
+
+	return s.withRequestID(securityHeaders(s.authenticate(requireCSRF(limitBody(1 << 20)(mux)))))
+}
+
+// spaHandler serves the built SPA, falling back to index.html only for non-API paths.
+func (s *Server) spaHandler() http.Handler {
+	if s.WebDir == "" {
+		return http.NotFoundHandler()
+	}
+	fs := http.FileServer(http.Dir(s.WebDir))
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if isAPIPath(r.URL.Path) {
+			http.NotFound(w, r)
+			return
+		}
+		// Missing static file -> index.html so client routing works.
+		if r.URL.Path != "/" {
+			if _, err := http.Dir(s.WebDir).Open(r.URL.Path); err != nil {
+				r.URL.Path = "/"
+			}
+		}
+		fs.ServeHTTP(w, r)
+	})
+}
+
+func isAPIPath(p string) bool {
+	return len(p) >= 4 && (p[:4] == "/api" || p == "/healthz" || p == "/readyz" || p == "/metrics")
+}

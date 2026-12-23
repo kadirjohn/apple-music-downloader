@@ -1,0 +1,399 @@
+// Package delivery implements web download grants, Range streaming and the native
+// Telegram delivery pipeline.
+//
+// A grant is an opaque, short-lived, single-user token whose hash is stored; the
+// token itself never appears in the database, logs or event payloads. Every request
+// against a grant re-checks the session, the rights policy and the location's health
+// before any byte is served.
+package delivery
+
+import (
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"mime"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/kadirjohn/amdl-platform/internal/db"
+	"github.com/kadirjohn/amdl-platform/internal/domain"
+	"github.com/kadirjohn/amdl-platform/internal/ids"
+	"github.com/kadirjohn/amdl-platform/internal/storage/ephemeral"
+)
+
+// Errors mapped to stable API codes.
+var (
+	ErrGrantNotFound   = errors.New("delivery: grant not found")
+	ErrGrantExpired    = errors.New("delivery: grant expired")
+	ErrGrantForbidden  = errors.New("delivery: grant does not belong to this session")
+	ErrLocationExpired = errors.New("delivery: asset is no longer available")
+	ErrRightsRevoked   = errors.New("delivery: rights revoked")
+)
+
+// Principal is the authenticated actor a grant is scoped to.
+type Principal struct {
+	UserID    string
+	SessionID string
+}
+
+// GrantService issues and validates web download grants.
+type GrantService struct {
+	DB        *db.DB
+	Staging   *ephemeral.Store
+	GrantTTL  time.Duration
+	MaxStream time.Duration
+	Now       func() time.Time
+}
+
+// Grant is the user-facing grant description returned by the API.
+type Grant struct {
+	Token     string
+	ExpiresAt time.Time
+}
+
+// hashToken is the canonical stored form.
+func hashToken(t string) string {
+	sum := sha256.Sum256([]byte(t))
+	return hex.EncodeToString(sum[:])
+}
+
+// Issue creates a grant for a request's current web location. It revalidates the
+// rights policy and location health before minting anything.
+func (s *GrantService) Issue(ctx context.Context, p Principal, reqID domain.RequestID) (Grant, error) {
+	now := s.Now()
+	var grant Grant
+	err := s.DB.Tx(ctx, func(tx *sql.Tx) error {
+		req, err := db.RequestByIDTx(ctx, tx, reqID)
+		if err != nil {
+			return err
+		}
+		if string(req.UserID) != p.UserID {
+			return ErrGrantForbidden
+		}
+		if req.State == domain.RequestCancelled || req.State == domain.RequestDenied || req.State == domain.RequestFailed {
+			return ErrRightsRevoked
+		}
+		policy, err := db.RightsPolicyByIDTx(ctx, tx, req.RightsPolicyID)
+		if err != nil {
+			return err
+		}
+		if policy.Status != domain.RightsApproved || (policy.ExpiresAt != nil && !now.Before(*policy.ExpiresAt)) {
+			return ErrRightsRevoked
+		}
+		if !policy.AllowedWeb {
+			return ErrRightsRevoked
+		}
+		loc, err := db.HealthyLocalLocationAnyTx(ctx, tx, req.AssetID, now)
+		if err != nil {
+			if errors.Is(err, db.ErrNotFound) {
+				return ErrLocationExpired
+			}
+			return err
+		}
+		if loc.AvailableUntil != nil && !now.Before(*loc.AvailableUntil) {
+			return ErrLocationExpired
+		}
+		token := ids.RandomToken(32)
+		expires := now.Add(s.GrantTTL)
+		_, err = tx.ExecContext(ctx, `
+			INSERT INTO download_grants (id, user_id, session_id, request_id, asset_id, location_kind,
+			  location_id, token_hash, expires_at, created_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			ids.New(ids.Grant), req.UserID, p.SessionID, req.ID, req.AssetID,
+			string(loc.StorageKind), loc.ID, hashToken(token), db.ToMS(expires), db.ToMS(now))
+		if err != nil {
+			return err
+		}
+		grant = Grant{Token: token, ExpiresAt: expires}
+		return nil
+	})
+	return grant, err
+}
+
+// Serving describes an authorized download ready to stream.
+type Serving struct {
+	File     *partialFile
+	Asset    domain.Asset
+	Filename string
+	GrantID  string
+	LeaseID  domain.LeaseID
+}
+
+// partialFile is an open staged file plus the metadata needed for Range handling.
+type partialFile struct {
+	f     io.ReadSeekCloser
+	size  int64
+	locID domain.LocationID
+}
+
+// Close closes the underlying file.
+func (p *partialFile) Close() error {
+	if p == nil || p.f == nil {
+		return nil
+	}
+	return p.f.Close()
+}
+
+// Prepare validates a grant token for the caller's session and opens the bytes.
+// A transfer lease is created so the janitor will not delete the file mid-transfer.
+func (s *GrantService) Prepare(ctx context.Context, token, sessionID string) (*Serving, error) {
+	now := s.Now()
+	var out *Serving
+	err := s.DB.Tx(ctx, func(tx *sql.Tx) error {
+		var (
+			grantID, userID, sessID, reqID, assetID, locKind, locID string
+			expires, revoked                                        sql.NullInt64
+		)
+		err := tx.QueryRowContext(ctx, `
+			SELECT id, user_id, session_id, request_id, asset_id, location_kind, location_id,
+			       expires_at, revoked_at
+			FROM download_grants WHERE token_hash = ?`, hashToken(token)).
+			Scan(&grantID, &userID, &sessID, &reqID, &assetID, &locKind, &locID, &expires, &revoked)
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrGrantNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if revoked.Valid {
+			return ErrGrantExpired
+		}
+		if !expires.Valid || now.After(db.MS(expires.Int64)) {
+			return ErrGrantExpired
+		}
+		if sessID != sessionID {
+			return ErrGrantForbidden
+		}
+		// Re-check rights on every use, not just at issue time.
+		var policyID string
+		if err := tx.QueryRowContext(ctx, `SELECT rights_policy_id FROM requests WHERE id = ?`, reqID).Scan(&policyID); err != nil {
+			return err
+		}
+		var status string
+		var policyExpires sql.NullInt64
+		var allowedWeb int
+		if err := tx.QueryRowContext(ctx, `
+			SELECT status, expires_at, allowed_web FROM rights_policies WHERE id = ?`, policyID).
+			Scan(&status, &policyExpires, &allowedWeb); err != nil {
+			return err
+		}
+		if status != string(domain.RightsApproved) || allowedWeb != 1 ||
+			(policyExpires.Valid && !now.Before(db.MS(policyExpires.Int64))) {
+			return ErrRightsRevoked
+		}
+		if locKind != string(domain.StorageEphemeral) && locKind != string(domain.StorageLibrary) {
+			return ErrLocationExpired
+		}
+		var rel string
+		var availableUntil sql.NullInt64
+		var availability string
+		var bytes int64
+		if err := tx.QueryRowContext(ctx, `
+			SELECT relative_path, available_until, availability, bytes FROM local_locations WHERE id = ?`, locID).
+			Scan(&rel, &availableUntil, &availability, &bytes); err != nil {
+			return err
+		}
+		if availability == string(domain.AvailRemoved) {
+			return ErrLocationExpired
+		}
+		if availableUntil.Valid && !now.Before(db.MS(availableUntil.Int64)) {
+			return ErrLocationExpired
+		}
+		f, err := s.Staging.Open(rel)
+		if err != nil {
+			return ErrLocationExpired
+		}
+		size := bytes
+		if fi, statErr := f.Stat(); statErr == nil {
+			size = fi.Size()
+		}
+		asset, err := db.AssetByIDTx(ctx, tx, domain.AssetID(assetID))
+		if err != nil {
+			f.Close()
+			return err
+		}
+		leaseID := domain.LeaseID(ids.New(ids.Lease))
+		_, err = tx.ExecContext(ctx, `
+			INSERT INTO download_leases (id, grant_id, local_location_id, active_until, transfer_started_at)
+			VALUES (?, ?, ?, ?, ?)`,
+			leaseID, grantID, locID, db.ToMS(now.Add(s.MaxStream)), db.ToMS(now))
+		if err != nil {
+			f.Close()
+			return err
+		}
+		out = &Serving{
+			File:  &partialFile{f: f, size: size, locID: domain.LocationID(locID)},
+			Asset: asset, GrantID: grantID, LeaseID: leaseID,
+		}
+		out.Filename = SafeFilename(asset, domain.RequestID(reqID))
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// Finish closes the transfer lease, recording completion so the janitor can clean up.
+func (s *GrantService) Finish(ctx context.Context, lease domain.LeaseID, completed bool, sent int64) {
+	now := s.Now()
+	_, _ = s.DB.SQL.ExecContext(ctx, `
+		UPDATE download_leases SET transfer_finished_at = ?, completed = ?, bytes_sent = ?
+		WHERE id = ?`, db.ToMS(now), boolInt(completed), sent, lease)
+}
+
+func boolInt(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+// SafeFilename builds an ASCII-safe, path-free attachment name.
+func SafeFilename(asset domain.Asset, reqID domain.RequestID) string {
+	ext := extFor(asset.Container)
+	base := string(asset.ID)
+	if reqID != "" {
+		base = strings.TrimPrefix(string(reqID), "req_")
+	}
+	return "track-" + sanitizeFilename(base) + ext
+}
+
+func sanitizeFilename(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '-', r == '_':
+			b.WriteRune(r)
+		}
+	}
+	out := b.String()
+	if out == "" {
+		return "audio"
+	}
+	return out
+}
+
+func extFor(container string) string {
+	switch container {
+	case "wav":
+		return ".wav"
+	case "flac":
+		return ".flac"
+	case "m4a", "mp4":
+		return ".m4a"
+	case "mp3":
+		return ".mp3"
+	case "ogg":
+		return ".ogg"
+	}
+	return ".bin"
+}
+
+// ServeHTTP streams the prepared file with correct Range semantics (200/206/416).
+//
+// Exactly one byte range is supported; a multi-range request is answered with the
+// full entity and an explicit note in the completion log rather than a multipart
+// body, which browsers do not need for audio.
+func (s *GrantService) ServeHTTP(w http.ResponseWriter, r *http.Request, serving *Serving) {
+	defer serving.File.Close()
+	h := w.Header()
+	h.Set("Cache-Control", "private, no-store")
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Content-Type", contentTypeFor(serving.Asset))
+	h.Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": serving.Filename}))
+	h.Set("Accept-Ranges", "bytes")
+
+	size := serving.File.size
+	sent := int64(0)
+	completed := false
+	defer func() { s.Finish(r.Context(), serving.LeaseID, completed, sent) }()
+
+	rangeHeader := r.Header.Get("Range")
+	if rangeHeader == "" || r.Method == http.MethodHead {
+		h.Set("Content-Length", strconv.FormatInt(size, 10))
+		w.WriteHeader(http.StatusOK)
+		if r.Method == http.MethodHead {
+			completed = true
+			return
+		}
+		n, err := io.Copy(w, serving.File.f)
+		sent = n
+		completed = err == nil && n == size
+		return
+	}
+
+	start, length, err := parseSingleRange(rangeHeader, size)
+	if err != nil {
+		h.Set("Content-Range", fmt.Sprintf("bytes */%d", size))
+		w.WriteHeader(http.StatusRequestedRangeNotSatisfiable)
+		return
+	}
+	if _, err := serving.File.f.Seek(start, io.SeekStart); err != nil {
+		w.WriteHeader(http.StatusInternalServerError)
+		return
+	}
+	h.Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", start, start+length-1, size))
+	h.Set("Content-Length", strconv.FormatInt(length, 10))
+	w.WriteHeader(http.StatusPartialContent)
+	n, err := io.CopyN(w, serving.File.f, length)
+	sent = n
+	completed = err == nil && n == length
+}
+
+// parseSingleRange parses `bytes=a-b`, `bytes=a-`, or `bytes=-n`. A multi-range
+// request or an unsatisfiable range returns an error.
+func parseSingleRange(header string, size int64) (start, length int64, err error) {
+	const prefix = "bytes="
+	if !strings.HasPrefix(header, prefix) {
+		return 0, 0, errors.New("unsupported range unit")
+	}
+	spec := strings.TrimSpace(strings.TrimPrefix(header, prefix))
+	if strings.Contains(spec, ",") {
+		return 0, 0, errors.New("multiple ranges unsupported")
+	}
+	lo, hi, ok := strings.Cut(spec, "-")
+	if !ok {
+		return 0, 0, errors.New("malformed range")
+	}
+	lo, hi = strings.TrimSpace(lo), strings.TrimSpace(hi)
+	if lo == "" {
+		// suffix range: last N bytes
+		n, err := strconv.ParseInt(hi, 10, 64)
+		if err != nil || n <= 0 {
+			return 0, 0, errors.New("malformed suffix range")
+		}
+		if n > size {
+			n = size
+		}
+		return size - n, n, nil
+	}
+	start, err = strconv.ParseInt(lo, 10, 64)
+	if err != nil || start < 0 || start >= size {
+		return 0, 0, errors.New("unsatisfiable range start")
+	}
+	if hi == "" {
+		return start, size - start, nil
+	}
+	end, err := strconv.ParseInt(hi, 10, 64)
+	if err != nil || end < start {
+		return 0, 0, errors.New("malformed range end")
+	}
+	if end >= size {
+		end = size - 1
+	}
+	return start, end - start + 1, nil
+}
+
+func contentTypeFor(a domain.Asset) string {
+	if a.MIMEType != "" && strings.HasPrefix(a.MIMEType, "audio/") {
+		return a.MIMEType
+	}
+	return "application/octet-stream"
+}

@@ -1,0 +1,39 @@
+# Overlay: self-hosted Telegram Bot API for files above the cloud 50 MB upload limit.
+#
+#   export TELEGRAM_API_ID=... TELEGRAM_API_HASH=...   # from my.telegram.org
+#   docker compose -f deploy/compose.yml -f deploy/compose.local-telegram.yml up -d
+#
+# The daemon stays on the internal network with no published host port. Its media
+# working/temp directories live on bounded tmpfs, because the "no persistent server
+# media" rule applies to the Bot API server too. Register the bot with
+# api_mode=local_bot_api in the admin panel once it is running.
+services:
+  telegram-bot-api:
+    # The maintained image of the official tdlib/telegram-bot-api server. (Upstream is
+    # built from source; `tdlib/telegram-bot-api` is not a published Docker image.)
+    image: aiogram/telegram-bot-api:latest
+    environment:
+      TELEGRAM_API_ID: ${TELEGRAM_API_ID:?set TELEGRAM_API_ID}
+      TELEGRAM_API_HASH: ${TELEGRAM_API_HASH:?set TELEGRAM_API_HASH}
+      TELEGRAM_LOCAL: "1"
+    volumes:
+      # Only the small persistent app state (authorization keys), never media bytes.
+      - telegram_state:/var/lib/telegram-bot-api
+      - type: tmpfs
+        target: /tmp/telegram-bot-api
+        tmpfs:
+          size: 4294967296
+          mode: 0o1777
+    networks: [app]
+    restart: unless-stopped
+
+  platform:
+    environment:
+      # Address the internal daemon instead of api.telegram.org.
+      PLATFORM_TELEGRAM_LOCAL_BASE_URL: http://telegram-bot-api:8081
+    depends_on:
+      telegram-bot-api:
+        condition: service_started
+
+volumes:
+  telegram_state:

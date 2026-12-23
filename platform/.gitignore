@@ -1,0 +1,62 @@
+# --- Runtime data -----------------------------------------------------------
+# The SQLite metadata database and its WAL/SHM companions are created on first
+# start. They are never tracked: a committed DB would carry users, sessions and
+# encrypted secrets into the repository.
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+platform.db*
+
+# Local run directories produced by `make run` and friends.
+/bin/
+/data/
+
+# Staging and library roots, when an operator points them inside the tree for a
+# local run. Media bytes never belong in git.
+/staging/
+/library/
+/tmp/
+
+# --- Secrets ----------------------------------------------------------------
+# Real environment files. `.env.example` is the documented template and IS tracked.
+.env
+.env.*
+!.env.example
+!.env.sample
+!.env.template
+!.env.dist
+.deploy/
+secrets/*
+!secrets/.gitkeep
+*.key
+*.pem
+# Anything that looks like a bot token or credential dump.
+*credentials*
+*_secret*
+/master.key
+
+# --- Frontend build output --------------------------------------------------
+web/node_modules/
+web/dist/
+web/.vite/
+web/coverage/
+web/playwright-report/
+web/test-results/
+web/blob-report/
+*.tsbuildinfo
+
+# --- Go build and test artifacts -------------------------------------------
+*.test
+*.out
+coverage.out
+coverage.txt
+
+# --- Editor / OS ------------------------------------------------------------
+.DS_Store
+.idea/
+.vscode/
+
+# Secret material is never tracked; the directory documents how to create it.
+deploy/secrets/*
+!deploy/secrets/README.md

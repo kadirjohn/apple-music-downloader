@@ -46,7 +46,9 @@ web-typecheck: ## TypeScript typecheck
 web-test: ## Vitest component tests
 	cd $(WEB) && npm run test -- --run
 
-e2e: ## Playwright end-to-end tests (needs a running server)
+e2e: ## Playwright end-to-end tests (needs a running server with a fresh DB)
+	@echo "note: the suite creates real requests against the real database. The default"
+	@echo "daily quota is 20 per user, so run it on a clean DB or the run will hit 429."
 	cd $(WEB) && npx playwright test
 
 compose-config: ## Validate the Compose file

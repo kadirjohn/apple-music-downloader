@@ -358,3 +358,84 @@ Stop it with `lsof -ti :18099 | xargs kill`. To start fresh instead:
 ```bash
 cd platform && make build && make seed && make run
 ```
+
+---
+
+## 11. Final polish pass — UI redesign and production readiness
+
+### Defects found before the redesign
+
+1. **Invite acceptance was entirely broken.** Every invite returned HTTP 500.
+   `invites.consumed_by` references `users`, and `ConsumeInvite` stamped the invite with
+   the literal string `"pending"` before the account existed. No test covered it — the
+   only path by which a non-owner account can be created. Fixed by reading the invite
+   without consuming it, creating the user, then consuming — all in one transaction, so a
+   failed signup leaves the invite usable. Both cases now tested.
+2. **A duplicate username returned 500** instead of a usable error; now `409`.
+3. **`limits.Policy` serialised with Go field names**, so the providers page guessed at
+   its own API contract. Now snake_case with tests.
+
+### UI
+
+The previous frontend was functional but read as an admin tool. It is now a design
+system plus rebuilt screens.
+
+| Aspect | Before | After |
+| --- | --- | --- |
+| Theme | OS default only | Two first-class palettes, dark default, toggle persists |
+| Icons | None | 26 inline SVG icons, no dependency |
+| Raw enums | `waiting_rate_limit`, `resolution_kind`, `telegram_first_web_fallback` visible | Every enum mapped; unmapped codes are de-underscored, never printed raw |
+| Mobile tables | Overflowed horizontally | Collapse to labelled rows under 720px |
+| Mobile nav | "Yönetim" clipped off-screen | Header wraps to two rows; all four items reachable |
+| Empty / error / loading | A line of grey text | Purposeful empty states, announced alerts, skeleton shapes matching the layout |
+| Dashboard | Numbers and a bar strip | Real data, chart with tooltips, budget meter, grouped findings |
+
+Automated visual audit over **19 pages at 1280px and 390px**: zero horizontal overflow,
+zero raw enums, zero unexpected alerts. Screenshots are in
+[`platform/docs/screenshots/`](platform/docs/screenshots/).
+
+### Functional gaps closed
+
+- **`providers/licensedremote`** — listed in the spec, and `licensed_remote` was already
+  accepted as a source kind *and counted as durable*, but nothing implemented it: such an
+  asset would claim recoverability and then fail at acquisition. Implemented with SSRF
+  guards (operator-configured origin only, relative keys only, private/loopback/plain-http
+  refused, cross-host redirects refused, ceiling enforced while streaming). 8 tests.
+- **AMDL diagnostics** had no test behind its read-only/redacted promise. 4 tests now
+  prove only fixed `GET /api/v1/*` routes are reachable and that a private engine
+  returning secrets cannot leak them.
+
+### Production readiness
+
+- Clean Docker install from an empty state: build, start, seed, upload a real WAV,
+  request, download — **byte-identical through the nginx proxy**.
+- **Restart policy corrected to `always`.** `unless-stopped` left the platform down behind
+  a 502 after an abrupt exit. Process death inside the container now recovers with no
+  operator action, while an explicit stop is still honoured.
+- Docker Desktop `AutoStart` enabled, so the stack returns after a reboot.
+
+### Final verification
+
+```text
+go test -race ./...                 OK — 22 packages
+npx tsc --noEmit                    OK
+npm run build                       OK — 255 KB JS / 77 KB gzip
+npm test -- --run                   OK — 11 tests
+npx playwright test                 OK — 11 passed
+make verify                         PASS
+docker compose up (clean)           healthy, upload→download byte-identical
+```
+
+### Running now
+
+A live instance is serving at **http://127.0.0.1:18099**, verified with independent
+requests: `/healthz` 200 (three times, ~1ms), `/readyz` ready, SPA and assets 200, and a
+full flow — login 200 → search 200 → request → grant → **download 200, 176,444 bytes,
+`file(1)`: RIFF WAVE PCM 16-bit stereo 44.1 kHz**. Login is `owner` /
+`owner-password-123`.
+
+### Still requiring credentials
+
+Unchanged and stated per integration in §6: a real Telegram chat and a real S3/R2 bucket.
+Both are covered against the fake Bot API and an in-process object store; supplying a bot
+token or bucket credentials closes them with no code change.

@@ -1619,3 +1619,66 @@ Through the proxy (not the container's internal port):
 poller as soon as the *first* update was persisted, then asserted both were. Under
 `-race` the loop sometimes had not reached the second one. It now waits for both, with
 a 5 s deadline, and passes 5 consecutive `-race` runs.
+
+### Final polish pass — UI redesign, licensed remote, production readiness
+
+#### Defects found before any UI work
+
+1. **Invite acceptance was completely broken.** Every invite returned HTTP 500:
+   `invites.consumed_by` has a foreign key to `users`, and `ConsumeInvite` stamped the
+   invite *before* the account existed, passing the literal string `"pending"`. No test
+   covered the flow — it is the only way a non-owner account can exist. Fixed by
+   `db.PeekInvite` (read without consuming) + `ConsumeInvite` after the user is created,
+   both inside one transaction, so a failed signup leaves the invite usable.
+2. **A duplicate username returned 500 instead of a usable error.** The error had no
+   sentinel. `auth.ErrUsernameTaken` now maps to `409 username_taken`.
+3. **`limits.Policy` serialised with Go field names.** The admin providers page parsed
+   `policy.Mode` by guessing; the wire format is now a documented snake_case contract
+   with JSON tags.
+
+#### UI redesign
+
+The frontend was a functional admin tool: plain tables, one flat nav, and raw backend
+enums leaking to users. It is now a design system plus rebuilt screens.
+
+- **`styles/tokens.css`** — one token layer (type scale, 4px spacing, radii, motion) and
+  two first-class palettes. Dark is the default because a music library is an evening
+  surface; light follows the OS and an explicit toggle that persists.
+- **`styles/components.css`** — cards, forms with focus rings, status pills, tabs,
+  meters, charts, skeletons and empty states, all reading tokens.
+- **`components/icons.tsx`** — 26 inline SVG icons; no icon dependency.
+- **`ui.tsx`** — every backend enum now maps through `stateLabel` / `resolutionLabel` /
+  `modeLabel` / `maintenanceLabel` / `roleLabel` / `presetLabel`. An unmapped code is
+  de-underscored and capitalised, so `waiting_rate_limit` can never reach a badge.
+- **Screens rebuilt:** login, search (with suggestions and "continue where you left
+  off"), track detail (radio-card quality picker, delivery modes), my requests (live
+  badge, queue position and ETA, per-row actions), Telegram linking (explains itself,
+  copy command, deep link), admin dashboard (real data, chart with tooltips), queue
+  (filters, retry/priority actions), providers (budget meter, cooldown stats).
+
+**Mobile:** admin tables collapse to labelled rows via `table.responsive` instead of
+overflowing; the header becomes two rows so all four nav items stay reachable.
+Verified with a scripted pass over 19 pages at 1280px and 390px: **zero horizontal
+overflow, zero raw enums, zero unexpected alerts.**
+
+#### Functional gaps closed
+
+- **`providers/licensedremote`** — the spec lists this package and `licensed_remote` was
+  already accepted as a source kind *and treated as durable*, but no provider
+  implemented it: an asset mapped to it would have claimed recoverability and then
+  failed at acquisition. Now implemented with SSRF guards: the origin is
+  operator-configured only, relative keys only, private/loopback/plain-http refused
+  unless explicitly allowed, cross-host redirects refused, byte ceiling enforced at read
+  time. 8 tests.
+- **AMDL diagnostics** had no test behind its "read-only, allow-listed, redacted"
+  promise. 4 tests now prove only `GET /api/v1/*` fixed routes are reachable and that a
+  private engine returning secrets cannot leak them.
+
+#### Production readiness
+
+- Clean Docker install from an empty state: build, start, seed, upload a real WAV,
+  request, download **byte-identical through the nginx proxy**.
+- **Restart policy corrected to `always`.** `unless-stopped` left the service down behind
+  a 502 after an abrupt exit. Verified that process death inside the container now brings
+  it back healthy with no operator action, and that an explicit stop is still honoured.
+- Docker Desktop `AutoStart` enabled so the stack returns after a reboot.

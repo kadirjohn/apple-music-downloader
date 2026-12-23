@@ -95,6 +95,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/platform/v1/auth/logout", requireAuth(s.handleLogout))
 	mux.HandleFunc("GET /api/platform/v1/auth/me", s.handleMe)
 	mux.HandleFunc("POST /api/platform/v1/auth/invite/accept", s.handleAcceptInvite)
+	mux.HandleFunc("GET /api/platform/v1/auth/invite", s.handleInvitePreview)
 	mux.HandleFunc("POST /api/platform/v1/auth/password/change", requireAuth(s.handleChangePassword))
 
 	// Public status and catalog.

@@ -306,6 +306,19 @@ export function formatDuration(seconds: number): string {
   return `${h} sa ${m % 60} dk`
 }
 
+/**
+ * Time left until an instant, for deadlines that are still ahead. relativeTime answers
+ * "when did this happen" and reads as past tense; a deadline needs the opposite, and
+ * "9 dk önce geçersiz olacak" says the opposite of what is meant.
+ */
+export function expiresIn(iso: string | undefined, now: Date = new Date()): string {
+  if (!iso) return '—'
+  const left = (new Date(iso).getTime() - now.getTime()) / 1000
+  if (Number.isNaN(left)) return '—'
+  if (left <= 0) return 'süresi doldu'
+  return formatDuration(left)
+}
+
 /** Relative time, so a request age reads as "3 dk önce" rather than a timestamp. */
 export function relativeTime(iso: string | undefined, now: Date = new Date()): string {
   if (!iso) return '—'

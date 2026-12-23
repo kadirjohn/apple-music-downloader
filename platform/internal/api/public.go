@@ -144,6 +144,22 @@ type inviteRequest struct {
 	Password string `json:"password"`
 }
 
+// handleInvitePreview lets the signup screen show what an invite grants before the
+// user commits. It is unauthenticated because the invitee has no account yet, and it
+// reveals only the role and expiry — never the invite id or who created it.
+func (s *Server) handleInvitePreview(w http.ResponseWriter, r *http.Request) {
+	preview, err := s.Auth.PreviewInvite(r.Context(), r.URL.Query().Get("token"))
+	if err != nil {
+		status, code, msg := mapError(err)
+		writeError(w, r, status, code, msg)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, map[string]any{
+		"role":       preview.Role,
+		"expires_at": preview.ExpiresAt,
+	})
+}
+
 func (s *Server) handleAcceptInvite(w http.ResponseWriter, r *http.Request) {
 	var in inviteRequest
 	if err := decodeJSON(r, &in); err != nil {

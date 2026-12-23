@@ -176,13 +176,24 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	ephem := &workers.EphemeralPublisher{DB: d, Staging: staging, TTL: cfg.EphemeralReadyTTL, RootRef: "staging"}
 	ephem.Now = utcNow
 	publishers := []workers.Publisher{ephem}
+	var libraryStore *ephemeral.Store
 	if cfg.LibraryEnabled {
 		lib, err := workers.NewLibraryPublisher(d, cfg.LibraryRoot, cfg.LibraryMaxBytes, cfg.MaxStagingFileBytes)
 		if err != nil {
 			return nil, err
 		}
+		// The library publisher copies verified bytes out of staging, so it needs the
+		// same store the acquisition worker wrote them to. Leaving it nil made every
+		// library placement fail with "publisher has no staging store configured".
+		lib.Staging = staging
 		lib.Now = utcNow
 		publishers = append(publishers, lib)
+		// Grants read library bytes from the library root, so the delivery layer needs
+		// a store rooted there rather than at staging.
+		libraryStore, err = ephemeral.NewStore(cfg.LibraryRoot, cfg.LibraryMaxBytes, cfg.MaxStagingFileBytes)
+		if err != nil {
+			return nil, err
+		}
 	}
 	if cfg.RemoteStoreEnabled {
 		ak, sk, err := objectstore.LoadCredentials(cfg.RemoteStoreCredentialsFile)
@@ -229,8 +240,8 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		},
 	}
 
-	grantSvc := &delivery.GrantService{DB: d, Staging: staging, GrantTTL: cfg.DownloadGrantTTL,
-		MaxStream: cfg.StreamMaxDuration, Now: utcNow}
+	grantSvc := &delivery.GrantService{DB: d, Staging: staging, Library: libraryStore,
+		GrantTTL: cfg.DownloadGrantTTL, MaxStream: cfg.StreamMaxDuration, Now: utcNow}
 
 	fallbackSvc := &delivery.FallbackService{DB: d, Now: utcNow, Events: eventStore,
 		// A failed native delivery must be able to produce a web copy from the
@@ -285,8 +296,10 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	if vault != nil {
 		tgStore = telegram.NewStore(d)
 	}
+	catalogSvc := catalog.NewService(d)
+	catalogSvc.LibraryEnabled = func() bool { return cfg.LibraryEnabled }
 	apiServer := api.NewServer(api.Server{
-		DB: d, Auth: authSvc, Catalog: catalog.NewService(d), Requests: reqSvc,
+		DB: d, Auth: authSvc, Catalog: catalogSvc, Requests: reqSvc,
 		Grants: grantSvc, Fallback: fallbackSvc, Events: eventStore, Hub: hub,
 		Maintenance: maintSvc, Metrics: metrics.NewService(d), Limits: limitEngine,
 		Backups: backupSvc, Staging: staging, AMDL: amdlClient, Log: log, Now: utcNow,

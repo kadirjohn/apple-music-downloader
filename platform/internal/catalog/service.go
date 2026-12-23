@@ -66,6 +66,14 @@ type TrackDetail struct {
 type Service struct {
 	DB  *db.DB
 	Now func() time.Time
+	// LibraryEnabled reports whether the process can serve the persistent local
+	// library. It is wired from the runtime configuration, not the database.
+	LibraryEnabled func() bool
+}
+
+// LibraryAvailable reports whether local-library retention can actually be served.
+func (s *Service) LibraryAvailable() bool {
+	return s.LibraryEnabled != nil && s.LibraryEnabled()
 }
 
 // NewService builds a catalog service.
@@ -280,7 +288,7 @@ func (s *Service) profileAvailability(ctx context.Context, trackID domain.TrackI
 				pa.Bytes = asset.Bytes
 			}
 			if asset.State == domain.AssetReady && CheckPolicyReady(policy, s.Now()) {
-				pa.Modes = modesFor(policy)
+				pa.Modes = s.platformModes(modesFor(policy))
 			}
 		case errors.Is(err, db.ErrNotFound):
 			if CheckPolicyReady(policy, s.Now()) {
@@ -310,6 +318,9 @@ func CheckPolicyReady(p domain.RightsPolicy, now time.Time) bool {
 	return true
 }
 
+// modesFor lists the delivery modes a rights policy permits. The caller narrows the
+// result to what the running platform can actually deliver, so the catalog never
+// advertises a capability the operator has not enabled.
 func modesFor(p domain.RightsPolicy) []domain.DeliveryMode {
 	out := []domain.DeliveryMode{}
 	if p.AllowedTelegram {
@@ -323,6 +334,22 @@ func modesFor(p domain.RightsPolicy) []domain.DeliveryMode {
 	}
 	if p.AllowedWeb && p.AllowRemoteRetention {
 		out = append(out, domain.ModeWebRemote)
+	}
+	return out
+}
+
+// platformModes drops retention modes when the running platform cannot honour them:
+// without a library directory an offered "local library" choice is a promise the
+// worker can only break.
+func (s *Service) platformModes(modes []domain.DeliveryMode) []domain.DeliveryMode {
+	if s.LibraryAvailable() {
+		return modes
+	}
+	out := make([]domain.DeliveryMode, 0, len(modes))
+	for _, m := range modes {
+		if m != domain.ModeLocalLibrary {
+			out = append(out, m)
+		}
 	}
 	return out
 }

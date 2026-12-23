@@ -13,15 +13,42 @@ async function login(page: import('@playwright/test').Page) {
 
 // The storage preset must load with the active card selected and its version shown.
 // Both regressed when the server DTO leaked Go field names, so this pins the contract.
+// The preset name is rendered through its human label (never the raw enum), and the
+// selected card must match the one the header announces.
 test('storage page reflects the active preset from the server', async ({ page }) => {
   await login(page)
   await page.getByRole('link', { name: 'Depolama' }).click()
-  await expect(page.getByText(/Aktif preset: \w+ . sürüm \d+/)).toBeVisible()
+
+  const line = page.getByText(/Aktif: .+ · sürüm \d+/)
+  await expect(line).toBeVisible()
+  const label = (await line.innerText()).match(/Aktif: (.+) · sürüm/)![1]
+  // No raw backend enum may reach the screen.
+  expect(label).not.toMatch(/[a-z]_[a-z]/)
   await expect(page.locator('.radio-card.selected')).toHaveCount(1)
+  await expect(page.locator('.radio-card.selected')).toContainText(label)
 })
 
 test('dashboard shows the maintenance mode', async ({ page }) => {
   await login(page)
   await expect(page.getByText('Bakım ve sağlık')).toBeVisible()
   await expect(page.getByText('Normal', { exact: true })).toBeVisible()
+})
+
+// Choosing a preset must work without a mouse: the cards were click-only divs with no
+// role, so keyboard and assistive-technology users could not change the preset at all.
+test('a preset can be chosen with the keyboard alone', async ({ page }) => {
+  await login(page)
+  await page.getByRole('link', { name: 'Depolama' }).click()
+
+  const cards = page.getByRole('radiogroup', { name: 'Depolama preseti' }).getByRole('radio')
+  await expect(cards).toHaveCount(4)
+  // Every card exposes a localized title, never the raw enum key.
+  for (const text of await cards.allInnerTexts()) {
+    expect(text).not.toMatch(/[a-z]+_[a-z]+/)
+  }
+
+  const target = page.getByRole('radio', { name: /Yerel kütüphane/ })
+  await target.focus()
+  await page.keyboard.press('Space')
+  await expect(target).toHaveAttribute('aria-checked', 'true')
 })

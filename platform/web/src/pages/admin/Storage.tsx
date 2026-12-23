@@ -4,10 +4,10 @@ import { adminApi, type StoragePolicy, type StorageUsage } from '../../api/endpo
 import { ErrorBanner, formatBytes, Skeleton, presetLabel } from '../../components/ui'
 
 const PRESETS = [
-  { key: 'telegram_only', title: 'Telegram Only', desc: 'Native bot/kanal üzerinden teslim.', caps: ['telegram_native'], fallback: false, library: false },
-  { key: 'telegram_first_web_fallback', title: 'Telegram First + Web Fallback', desc: 'Telegram teslimi; kullanılamazsa geçici web dosyası, transfer sonrası silinir.', caps: ['telegram_native', 'local_ephemeral'], fallback: true, library: false },
-  { key: 'download_only', title: 'Download Only', desc: 'Kullanıcı web’de indirir; sunucuda kalıcı medya tutulmaz.', caps: ['local_ephemeral'], fallback: false, library: false },
-  { key: 'local_library', title: 'Local Library', desc: 'Yetkili dosyalar özel yerel kütüphanede saklanır; kota ve saklama yönetilir.', caps: ['local_library', 'local_ephemeral'], fallback: true, library: true },
+  { key: 'telegram_only', desc: 'Native bot/kanal üzerinden teslim.', caps: ['telegram_native'], fallback: false, library: false },
+  { key: 'telegram_first_web_fallback', desc: 'Telegram teslimi; kullanılamazsa geçici web dosyası, transfer sonrası silinir.', caps: ['telegram_native', 'local_ephemeral'], fallback: true, library: false },
+  { key: 'download_only', desc: 'Kullanıcı web’de indirir; sunucuda kalıcı medya tutulmaz.', caps: ['local_ephemeral'], fallback: false, library: false },
+  { key: 'local_library', desc: 'Yetkili dosyalar özel yerel kütüphanede saklanır; kota ve saklama yönetilir.', caps: ['local_library', 'local_ephemeral'], fallback: true, library: true },
 ]
 
 export function Storage() {
@@ -61,10 +61,25 @@ export function Storage() {
       <h1>Depolama ve Teslimat</h1>
       {error && <ErrorBanner message={error} />}
       {notice && <div className="banner info">{notice}</div>}
-      <div className="radio-cards">
+      {/* Titles come from the shared preset labels so the cards and the header never
+          disagree, and never show a raw backend enum. */}
+      <div className="radio-cards" role="radiogroup" aria-label="Depolama preseti">
         {PRESETS.map((p) => (
-          <div key={p.key} className={`radio-card ${selected === p.key ? 'selected' : ''}`} onClick={() => setSelected(p.key)}>
-            <div className="title">{p.title}</div>
+          <div
+            key={p.key}
+            className={`radio-card ${selected === p.key ? 'selected' : ''}`}
+            role="radio"
+            aria-checked={selected === p.key}
+            tabIndex={0}
+            onClick={() => setSelected(p.key)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault()
+                setSelected(p.key)
+              }
+            }}
+          >
+            <div className="title">{presetLabel(p.key)}</div>
             <div className="small muted">{p.desc}</div>
           </div>
         ))}

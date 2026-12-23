@@ -1682,3 +1682,29 @@ overflow, zero raw enums, zero unexpected alerts.**
   a 502 after an abrupt exit. Verified that process death inside the container now brings
   it back healthy with no operator action, and that an explicit stop is still honoured.
 - Docker Desktop `AutoStart` enabled so the stack returns after a reboot.
+
+### Re-audit pass — mobile readability, invite entry point, library delivery
+
+The section above reported an automated audit with "zero problems". That measurement was
+correct but insufficient: it checked document overflow, not whether content had width.
+Independent browser review at 390px with populated results showed the song titles at
+**0px** while the overflow check still passed. Fourteen defects were found and fixed; the
+full table is §12 of [FINAL_REPORT.md](FINAL_REPORT.md).
+
+Highlights:
+
+- Mobile search and request rows now keep the title readable (two-column grid under
+  720px); the status badge sits below it, and DOM order matches the visual order.
+- `/invite?token=…` now opens a real signup screen. Previously it redirected to `/login`,
+  making the only path to a non-owner account unreachable.
+- The admin user list showed every account as `user`; the select's `value` was a display
+  label that matched no option.
+- **Library delivery works end to end.** `LibraryPublisher` was registered without its
+  staging store (every placement failed permanently), grants opened library files through
+  the staging root, and the request snapshot only queried ephemeral locations — so the
+  feature existed, wrote nothing, and could not have been downloaded.
+- Server now distinguishes the active-request cap from the daily cap.
+
+Evidence: `go vet` clean, 22 packages under `-race`, 11 Vitest, 17 Playwright,
+`tsc --noEmit` clean, build OK. Every fix was validated by reverting it and watching the
+new test fail.

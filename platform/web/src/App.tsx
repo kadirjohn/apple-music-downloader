@@ -2,6 +2,7 @@ import { Navigate, Route, Routes } from 'react-router-dom'
 import { useAuth } from './auth/AuthContext'
 import { Layout } from './components/Layout'
 import { Login } from './pages/Login'
+import { AcceptInvite } from './pages/AcceptInvite'
 import { Search } from './pages/Search'
 import { Track } from './pages/Track'
 import { MyRequests } from './pages/MyRequests'
@@ -42,6 +43,8 @@ function RequireAdmin({ children }: { children: React.ReactNode }) {
 export function App() {
   return (
     <Routes>
+      {/* Outside RequireAuth by design: an invitee has no session yet. */}
+      <Route path="/invite" element={<AcceptInvite />} />
       <Route path="/login" element={<Login />} />
       <Route element={<Layout />}>
         <Route index element={<RequireAuth><Search /></RequireAuth>} />

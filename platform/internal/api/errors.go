@@ -123,8 +123,10 @@ func humanMessage(code string) string {
 		return "Bu içerik için erişim izni bulunmuyor."
 	case "delivery_not_permitted":
 		return "Bu teslim yöntemi hesabınız için etkin değil."
-	case "request_limit_reached":
-		return "Talep limitine ulaşıldı."
+	case "active_limit_reached":
+		return "Aynı anda açık talep sınırına ulaştınız. Önce mevcut taleplerinizden birini tamamlayın veya iptal edin."
+	case "daily_limit_reached":
+		return "Günlük talep sınırına ulaştınız. Sınır ertesi gün yenilenir."
 	case "batch_too_large":
 		return "Seçilen parça sayısı sınırı aşıyor."
 	case "queue_capacity":

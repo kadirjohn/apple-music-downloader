@@ -439,3 +439,63 @@ full flow — login 200 → search 200 → request → grant → **download 200,
 Unchanged and stated per integration in §6: a real Telegram chat and a real S3/R2 bucket.
 Both are covered against the fake Bot API and an in-process object store; supplying a bot
 token or bucket credentials closes them with no code change.
+
+## 12. Independent re-audit — the previous "zero problems" verdict was wrong
+
+Section 11 reported "zero horizontal overflow, zero raw enums, zero unexpected alerts"
+over 19 pages. That claim was measured truthfully but **was not evidence of a usable
+UI**: a flex child with no basis collapses to `0px` while the document still fits the
+viewport. Independent browser review found real defects behind those green numbers.
+
+### What the measurement missed
+
+The search-results row is a flex box of cover + title + tag + status + icon. At 390px the
+cover (44px), internal tag (99px) and badge (105px) consumed the row and `.track-row
+.meta` computed to **width 0**. Every song title was invisible, and the ellipsis showed a
+synthetic hashtag (`#second_artis…`) where the artist belonged. The overflow check passed
+the whole time. Responsive evidence now asserts the **content boxes** of what a user must
+read — title width, non-empty text, no hashtag in the artist line — not just that the
+document fits.
+
+### Defects fixed in this pass
+
+| # | Defect | Root cause | Verification |
+| --- | --- | --- | --- |
+| 1 | Mobile search rows hid every song title | `.meta` had `flex: 1` with a `0` basis, so secondary items took all width | Row becomes a two-column grid under 720px; tags dropped (they lead with a synthetic `artist_title_hash` tag that repeats the visible title) |
+| 2 | Reading order said "status, then song" | Badges were reordered with CSS `order` while the DOM kept the badge first | Markup order restored; grid areas place the badge below the title. E2E asserts title precedes badge in the DOM |
+| 3 | `/invite?token=…` landed on `/login` | No `/invite` route existed; a catch-all redirected and `RequireAuth` bounced it. The backend worked fine, so the product's **only** path to a non-owner account was unreachable from the UI | New `AcceptInvite` page outside `RequireAuth`. Removed the route and the new E2E fails |
+| 4 | The owner showed as role `user` in the admin list | `value={roleLabel(u.role)}` matches no option (options carry raw values), so `selectedIndex` went to `-1` and the browser displayed option 1. Option text was also the raw enum | `value` is the raw role, text is `roleLabel`; E2E asserts `owner` → "Sahip" |
+| 5 | Download button only for `local_ephemeral` | Frontend hardcoded one mode, and the **server** only queried ephemeral locations, so a library placement reported no availability at all | Snapshot now reports both storage families; button follows `availability.grant_endpoint`. E2E compares rendered buttons against the API's own list |
+| 6 | **Every library placement failed permanently** | `app.go` registered `LibraryPublisher` without its staging store → `publisher has no staging store configured`, job → `retry_wait` | Family wired; test fails when the fixture stops wiring it |
+| 7 | Library files were unreadable by grants | `GrantService` opened every location through the staging root; library files live under another root. Only worked when the roots coincided | `GrantService.Library` store; mutation makes `Prepare` return `ErrLocationExpired` |
+| 8 | The catalog advertised `local_library` with no library root | `modesFor` consulted rights only, never the running configuration | `platformModes` narrows to what the process can deliver |
+| 9 | Request row truncation made "Gece Yolu" read "GY" | Title had no flex basis beside the badge | Title claims a basis; badge wraps beneath on phones |
+| 10 | An expired file offered only "İptal" | A `ready` request whose bytes were cleaned up still looked fulfilled-capable | Row says the file is gone and links to re-prepare |
+| 11 | "İndirme bağlantısı 9 dk 28 sn **önce** geçersiz olacak" | A past-tense helper used for a future deadline | `expiresIn` helper: "Dosya sunucuda 9 dk 28 sn daha kalacak" |
+| 12 | Maintenance mode and storage presets were unreachable by keyboard | Click-only `div`s with no role; the storage cards were also unlocalized English ("Local Library") beside a localized header ("Yerel kütüphane") | Both now `role="radio"` with focus and Space/Enter, matching the pattern already used on the track page |
+| 13 | A maintenance reason could never be cleared | The field never showed the current value and fell back to it on save | Field loads the current text and sends exactly what was typed |
+| 14 | Two different limits shared one vague message | `active_limit_reached` and `daily_limit_reached` both mapped to "Talep limitine ulaşıldı." — one is relieved by finishing work, the other by waiting a day | Split into distinct codes with actionable Turkish text and a regression test |
+
+### Verification for this pass
+
+```text
+go vet ./...                        OK
+go test -race ./...                 OK — 22 packages
+npx tsc --noEmit                    OK
+npm run build                       OK — 260 KB JS / 78 KB gzip
+npx vitest run                      OK — 11 tests
+npx playwright test                 OK — 17 passed
+```
+
+New regression coverage: `responsive.spec.ts` (mobile readability + DOM order + download
+button), `invite.spec.ts` (signup without a session, single-use reuse, role display,
+password confirmation), `library_wiring_test.go`, `snapshot_test.go`, `modes_test.go`,
+`errors_test.go`, `invite_test.go` (preview). Each fix was checked by reverting it and
+confirming the test fails; two tests were found weak that way and rewritten.
+
+### Method note
+
+Several of these were only visible by **looking at a screenshot** of a populated page at
+390px. The earlier automated pass measured what was easy to measure. The lesson applied
+here: assert the property the user depends on (the title is readable), not a proxy
+adjacent to it (the page does not scroll sideways).

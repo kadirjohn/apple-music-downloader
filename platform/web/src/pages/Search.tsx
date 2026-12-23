@@ -153,13 +153,13 @@ export function Search() {
                       <div className="who">{r.artist}</div>
                     </div>
                     {typeof r.queue_position === 'number' && r.queue_position > 0 && (
-                      <span className="small muted">
+                      <span className="small muted row-sub">
                         Sıra {r.queue_position}
                         {r.eta ? ` · ~${formatDuration(r.eta.high_seconds)}` : ''}
                       </span>
                     )}
                     <StateBadge state={r.state} />
-                    <IconChevronRight size={16} />
+                    <IconChevronRight size={16} className="icon-end" />
                   </Link>
                 ))}
               </div>
@@ -204,13 +204,11 @@ export function Search() {
                       {r.duration_ms ? ` · ${clockDuration(r.duration_ms)}` : ''}
                     </div>
                   </div>
-                  {r.tags.length > 0 && (
-                    <span className="small faint truncate" style={{ maxWidth: 160 }}>
-                      {r.tags.map(tagLabel).join(' ')}
-                    </span>
-                  )}
                   <StateBadge state={availability} />
-                  <IconDownload size={16} />
+                  {r.tags.length > 0 && (
+                    <span className="tags small faint">{r.tags.map(tagLabel).join(' ')}</span>
+                  )}
+                  <IconDownload size={16} className="icon-end" />
                 </Link>
               )
             })}

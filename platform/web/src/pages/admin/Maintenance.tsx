@@ -23,6 +23,7 @@ export function Maintenance() {
       .then((s) => {
         setState(s)
         setMode(s.mode)
+        setReason(s.reason_public ?? '')
       })
       .catch((e) => setError(e instanceof ApiError ? e.message : 'Bakım durumu yüklenemedi.'))
   }, [])
@@ -31,9 +32,11 @@ export function Maintenance() {
     if (!state) return
     setError('')
     try {
+      // Send exactly what the operator typed: falling back to the previous reason made
+      // it impossible to clear one, and the field never showed the current text.
       const next = await adminApi.putMaintenance({
         mode,
-        reason_public: reason || state.reason_public,
+        reason_public: reason,
         reason_private: '',
         expected_version: state.version,
       })
@@ -52,9 +55,22 @@ export function Maintenance() {
       <h1>Bakım</h1>
       {error && <ErrorBanner message={error} />}
       {notice && <div className="banner info">{notice}</div>}
-      <div className="radio-cards">
+      <div className="radio-cards" role="radiogroup" aria-label="Bakım modu">
         {MODES.map((m) => (
-          <div key={m.key} className={`radio-card ${mode === m.key ? 'selected' : ''}`} onClick={() => setMode(m.key)}>
+          <div
+            key={m.key}
+            className={`radio-card ${mode === m.key ? 'selected' : ''}`}
+            role="radio"
+            aria-checked={mode === m.key}
+            tabIndex={0}
+            onClick={() => setMode(m.key)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault()
+                setMode(m.key)
+              }
+            }}
+          >
             <div className="title">{m.label}</div>
             <div className="small muted">{m.desc}</div>
           </div>

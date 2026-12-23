@@ -96,15 +96,28 @@ func (s *Server) requestSnapshot(r *http.Request, req domain.Request) map[string
 
 	// Any live web-compatible location makes the request downloadable, whichever
 	// channel the user originally asked for: a Telegram-first request that has only a
-	// prepared local file must still offer the web grant (fallback path). The grant
-	// endpoint re-authorizes on every call, so exposing it is safe.
+	// prepared local file must still offer the web grant (fallback path). Both storage
+	// families count — a request prepared into the persistent library is just as
+	// downloadable as an ephemeral one, and reporting only ephemeral here hid the
+	// download button for library and remote placements. The grant endpoint
+	// re-authorizes on every call, so exposing it is safe.
+	webAvailable := false
 	if loc, err := s.DB.HealthyLocalLocationAny(ctx, req.AssetID, domain.StorageEphemeral, s.Now()); err == nil {
+		webAvailable = true
 		dto["active_delivery_mode"] = domain.ModeLocalEphemeral
 		dto["availability"] = map[string]any{
 			"available_until": loc.AvailableUntil,
 			"grant_endpoint":  "/api/platform/v1/requests/" + string(req.ID) + "/download-grant",
 		}
-	} else if req.DestinationKind == domain.DestTelegram && req.State == domain.RequestDelivering {
+	} else if loc, err := s.DB.HealthyLocalLocationAny(ctx, req.AssetID, domain.StorageLibrary, s.Now()); err == nil {
+		webAvailable = true
+		dto["active_delivery_mode"] = domain.ModeLocalLibrary
+		dto["availability"] = map[string]any{
+			"available_until": loc.AvailableUntil,
+			"grant_endpoint":  "/api/platform/v1/requests/" + string(req.ID) + "/download-grant",
+		}
+	}
+	if !webAvailable && req.DestinationKind == domain.DestTelegram && req.State == domain.RequestDelivering {
 		dto["active_delivery_mode"] = domain.ModeTelegramNative
 	}
 

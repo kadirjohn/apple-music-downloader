@@ -2,6 +2,11 @@
 // pages own presentation.
 import { api, type DownloadGrant, type MeResponse, type RequestList, type RequestSnapshot, type SearchResponse, type StatusResponse, type TrackDetail } from './client'
 
+export interface InvitePreview {
+  role: string
+  expires_at: string
+}
+
 export const authApi = {
   me: () => api.get<MeResponse>('/auth/me'),
   login: (username: string, password: string) => api.post<{ csrf_token: string; user: MeResponse['user'] }>('/auth/login', { username, password }),
@@ -10,6 +15,7 @@ export const authApi = {
     api.post<void>('/auth/password/change', { current_password, new_password }),
   acceptInvite: (token: string, username: string, password: string) =>
     api.post<{ csrf_token: string; user: MeResponse['user'] }>('/auth/invite/accept', { token, username, password }),
+  previewInvite: (token: string) => api.get<InvitePreview>(`/auth/invite?token=${encodeURIComponent(token)}`),
 }
 
 export const catalogApi = {

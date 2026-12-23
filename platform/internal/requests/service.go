@@ -442,8 +442,13 @@ func ResolveError(err error) (code string, status int) {
 		return "rights_denied", 403
 	case errors.Is(err, ErrDestinationDenied), errors.Is(err, ErrDeliveryChoice):
 		return "delivery_not_permitted", 403
-	case errors.Is(err, ErrActiveLimit), errors.Is(err, ErrDailyLimit):
-		return "request_limit_reached", 429
+	// The two caps need different advice — one is relieved by finishing or cancelling
+	// work already in flight, the other only by waiting for the next day — so they get
+	// separate codes instead of one vague "limit reached".
+	case errors.Is(err, ErrActiveLimit):
+		return "active_limit_reached", 429
+	case errors.Is(err, ErrDailyLimit):
+		return "daily_limit_reached", 429
 	case errors.Is(err, ErrBatchTooLarge):
 		return "batch_too_large", 422
 	case errors.Is(err, ErrQueueFull):

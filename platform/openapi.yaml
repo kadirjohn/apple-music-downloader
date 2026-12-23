@@ -684,6 +684,22 @@ paths:
         "200": { description: "OK" }
         "401": { description: "No valid session" }
         "403": { description: "Permission, rights or CSRF refusal" }
+  "/auth/invite":
+    get:
+      summary: "Describe an invite (role and expiry) without consuming it"
+      description: >-
+        Unauthenticated: the invitee has no account yet. Returns only the role the
+        invite grants and when it expires, never the invite id, its creator or a
+        display note.
+      security: []
+      parameters:
+        - name: token
+          in: query
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: "OK" }
+        "400": { description: "Missing, unknown, consumed or expired invite" }
   "/auth/invite/accept":
     post:
       summary: "Accept a single-use invite and start a session"

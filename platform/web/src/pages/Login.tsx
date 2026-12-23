@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth/AuthContext'
 import { ApiError } from '../api/client'
 import { ErrorBanner } from '../components/ui'
@@ -92,7 +92,7 @@ export function Login() {
         </form>
 
         <p className="small faint" style={{ textAlign: 'center', marginTop: 'var(--s-4)' }}>
-          Hesabınız yok mu? Yöneticiden davet isteyin.
+          Davet bağlantınız varsa <Link to="/invite">hesabınızı oluşturabilirsiniz</Link>.
         </p>
       </div>
     </div>

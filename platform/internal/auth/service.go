@@ -204,6 +204,37 @@ func (s *Service) ChangePassword(ctx context.Context, userID domain.UserID, curr
 // AcceptInvite creates a user from a single-use invite and returns a session. The
 // invite is consumed and the user inserted in one transaction, so a crash cannot
 // both burn the invite and lose the account.
+// InvitePreview describes an invite to a not-yet-registered user without consuming it.
+type InvitePreview struct {
+	Role      string
+	ExpiresAt time.Time
+}
+
+// PreviewInvite reports what an invite grants so the signup screen can state it
+// before the user types anything. It never consumes the invite.
+func (s *Service) PreviewInvite(ctx context.Context, token string) (InvitePreview, error) {
+	var out InvitePreview
+	if strings.TrimSpace(token) == "" {
+		return out, ErrInviteInvalid
+	}
+	err := s.DB.Tx(ctx, func(tx *sql.Tx) error {
+		inv, err := db.PeekInvite(ctx, tx, TokenHash(token))
+		if err != nil {
+			if errors.Is(err, db.ErrNotFound) {
+				return ErrInviteInvalid
+			}
+			return err
+		}
+		role, err := db.RoleNameTx(ctx, tx, inv.RoleID)
+		if err != nil {
+			return err
+		}
+		out = InvitePreview{Role: role, ExpiresAt: inv.ExpiresAt}
+		return nil
+	})
+	return out, err
+}
+
 func (s *Service) AcceptInvite(ctx context.Context, token, username, password string) (*rbac.Principal, string, string, time.Time, error) {
 	hash, err := rbac.HashPassword(password)
 	if err != nil {

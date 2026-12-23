@@ -217,6 +217,15 @@ textarea {
   border-radius: var(--radius-sm);
   transition: border-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
 }
+/* A control inside a horizontal toolbar must not claim the full row width. */
+select.compact,
+input.compact {
+  width: auto;
+  min-width: 9rem;
+}
+.inline-label {
+  margin-bottom: 0;
+}
 textarea {
   height: auto;
   min-height: 88px;
@@ -526,6 +535,12 @@ td .row {
   min-width: 0;
   flex: 1;
 }
+/* The request title and its status share a wrapping row. Without a basis the title
+   shrinks to the badge and truncates a two-word song name on a phone; give it priority
+   so the badge wraps beneath instead. */
+.list-item .row-between > .truncate {
+  flex: 1 1 11rem;
+}
 
 /* ---------------------------------------------------------------- album -- */
 
@@ -580,9 +595,71 @@ td .row {
   text-decoration: none;
   color: var(--text);
 }
+/* The title is the row's reason to exist, so it claims space before the secondary
+   details. Without a positive basis the flex basis computes to 0 and the whole meta
+   block collapses beside the artwork and badges — the song becomes invisible while the
+   document still fits the viewport. Markup order is the reading order (cover, title,
+   status, extra, icon), so the badge stays where it is authored; only the title grows. */
 .track-row .meta {
   min-width: 0;
-  flex: 1;
+  flex: 1 1 9rem;
+}
+.track-row .art,
+.track-row .badge,
+.track-row .icon-end,
+.track-row .row-sub {
+  flex: 0 0 auto;
+}
+/* Tags are the first thing to go when space runs short. */
+.track-row .tags {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.track-row .icon-end {
+  color: var(--text-faint);
+}
+
+/* A phone cannot hold artwork, title, tags, badge and an icon on one line without
+   starving the title, so the status moves under the artist and the row keeps two
+   columns: the cover and everything a user reads. */
+@media (max-width: 720px) {
+  .track-row {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-areas:
+      'art meta'
+      'art badge';
+    align-items: center;
+    column-gap: var(--s-3);
+    row-gap: var(--s-2);
+  }
+  .track-row .art {
+    grid-area: art;
+    align-self: start;
+  }
+  .track-row .meta {
+    grid-area: meta;
+  }
+  .track-row .tags {
+    display: none;
+  }
+  .track-row .badge {
+    grid-area: badge;
+    justify-self: start;
+  }
+  .track-row .icon-end {
+    display: none;
+  }
+  /* The chevron carries no class of its own, so it would auto-place into the grid. */
+  .track-row > svg {
+    display: none;
+  }
+  .track-row .row-sub {
+    display: none;
+  }
 }
 .track-row .title {
   font-weight: 600;

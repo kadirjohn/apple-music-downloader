@@ -97,6 +97,16 @@ func (d *DB) RoleName(ctx context.Context, roleID domain.RoleID) (string, error)
 	return name, err
 }
 
+// RoleNameTx is RoleName inside a caller's transaction.
+func RoleNameTx(ctx context.Context, tx DBTX, roleID domain.RoleID) (string, error) {
+	var name string
+	err := tx.QueryRowContext(ctx, `SELECT name FROM roles WHERE id = ?`, roleID).Scan(&name)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", ErrNotFound
+	}
+	return name, err
+}
+
 // RoleIDByName resolves a role name to its id.
 func (d *DB) RoleIDByName(ctx context.Context, name string) (domain.RoleID, error) {
 	var id string

@@ -7,6 +7,7 @@ import {
   Art,
   Empty,
   ErrorBanner,
+  expiresIn,
   formatDuration,
   Notice,
   relativeTime,
@@ -185,10 +186,19 @@ export function MyRequests() {
             {items.map((r) => {
               const waiting = typeof r.queue_position === 'number' && r.queue_position > 0
               const busy = busyId === r.request_id
-              const canDownload = r.state === 'ready' && r.active_delivery_mode === 'local_ephemeral'
+              // The server reports every mode it can actually serve right now — an
+              // ephemeral file, a persistent library copy or a prepared Telegram
+              // delivery. Gating on one literic mode hid the button for the others,
+              // so follow the server and offer whichever file exists.
+              const canDownload = Boolean(r.availability?.grant_endpoint)
+              // A ready request whose file has been cleaned up (ephemeral TTL elapsed,
+              // library copy purged) is not a failure — the asset is still known and can
+              // be prepared again. Saying only "İptal" leaves the user stuck.
+              const expired = r.state === 'ready' && !canDownload
               const canFallback =
                 r.delivery_preference === 'telegram_first' &&
-                !['fulfilled', 'cancelled', 'failed'].includes(r.state)
+                !canDownload &&
+                !['fulfilled', 'cancelled', 'failed', 'denied'].includes(r.state)
               return (
                 <div
                   key={r.request_id}
@@ -201,6 +211,7 @@ export function MyRequests() {
                       <Link to={`/tracks/${r.track_id}`} className="truncate" style={{ fontWeight: 600 }}>
                         {r.title ?? r.track_id}
                       </Link>
+
                       <StateBadge state={r.state} />
                     </div>
                     <div className="small muted truncate">
@@ -229,7 +240,7 @@ export function MyRequests() {
                     )}
                     {r.availability?.available_until && (
                       <div className="small faint">
-                        İndirme bağlantısı {relativeTime(r.availability.available_until)} geçersiz olacak
+                        Dosya sunucuda {expiresIn(r.availability.available_until)} daha kalacak
                       </div>
                     )}
 
@@ -246,7 +257,18 @@ export function MyRequests() {
                           Web alternatifi
                         </button>
                       )}
-                      {['failed', 'denied'].includes(r.state) && (
+                      {expired && (
+                      <>
+                        <span className="small faint">Dosya artık sunucuda değil.</span>
+                        <Link to={`/tracks/${r.track_id}`}>
+                          <button className="sm">
+                            <IconRefresh size={14} />
+                            Yeniden hazırla
+                          </button>
+                        </Link>
+                      </>
+                    )}
+                    {['failed', 'denied'].includes(r.state) && (
                         <button className="sm" disabled={busy} onClick={() => retry(r.request_id)}>
                           <IconRefresh size={14} />
                           Yeniden dene

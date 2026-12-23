@@ -44,8 +44,10 @@ type Principal struct {
 
 // GrantService issues and validates web download grants.
 type GrantService struct {
-	DB        *db.DB
-	Staging   *ephemeral.Store
+	DB      *db.DB
+	Staging *ephemeral.Store
+	// Library is the persistent local library root; nil when the feature is off.
+	Library   *ephemeral.Store
 	GrantTTL  time.Duration
 	MaxStream time.Duration
 	Now       func() time.Time
@@ -205,7 +207,16 @@ func (s *GrantService) Prepare(ctx context.Context, token, sessionID string) (*S
 		if availableUntil.Valid && !now.Before(db.MS(availableUntil.Int64)) {
 			return ErrLocationExpired
 		}
-		f, err := s.Staging.Open(rel)
+		// Library files live under their own root, not the staging area. Opening them
+		// through the staging store only ever worked when the two roots coincided.
+		root := s.Staging
+		if locKind == string(domain.StorageLibrary) {
+			if s.Library == nil {
+				return ErrLocationExpired
+			}
+			root = s.Library
+		}
+		f, err := root.Open(rel)
 		if err != nil {
 			return ErrLocationExpired
 		}

@@ -441,8 +441,21 @@ func currentMaintenance(d *db.DB) (domain.MaintenanceMode, error) {
 }
 
 // UseLibraryPublisher swaps the acquisition worker's publishers for a library-capable
-// set, so library-mode tests exercise the real publisher against a temp root.
+// set, so library-mode tests exercise the real publisher against a temp root. A
+// *workers.LibraryPublisher also gets its staging store wired and is handed to the
+// grant service, mirroring how the real application composes them: a library that can
+// write but not serve (or vice versa) is the bug this avoids reintroducing.
 func (e *Env) UseLibraryPublisher(t *testing.T, lib workers.Publisher) {
 	t.Helper()
 	e.Acq.Publishers = []workers.Publisher{e.Ephem, lib}
+	if lp, ok := lib.(*workers.LibraryPublisher); ok {
+		if lp.Staging == nil {
+			lp.Staging = e.Staging
+		}
+		store, err := ephemeral.NewStore(lp.Root, 1<<30, 1<<26)
+		if err != nil {
+			t.Fatalf("library store: %v", err)
+		}
+		e.Grants.Library = store
+	}
 }

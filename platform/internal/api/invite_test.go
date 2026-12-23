@@ -110,3 +110,75 @@ func TestInviteStaysValidWhenSignupFails(t *testing.T) {
 		t.Fatalf("invite was burned by a failed signup: %d %s", code, body)
 	}
 }
+
+// The signup screen must be able to tell an invitee what they are accepting before they
+// type anything, without revealing anything a stranger could use. Previewing must also
+// leave the invite redeemable.
+func TestInvitePreviewDescribesWithoutConsuming(t *testing.T) {
+	t.Parallel()
+	env := newFullEnv(t)
+
+	code, body := env.post(t, "/admin/invites", map[string]any{"role": "moderator", "ttl_hours": 24})
+	if code != http.StatusCreated {
+		t.Fatalf("create invite: %d %s", code, body)
+	}
+	var inv struct {
+		Token string `json:"token"`
+	}
+	if err := json.Unmarshal(body, &inv); err != nil || inv.Token == "" {
+		t.Fatalf("invite response: %s", body)
+	}
+
+	resp, err := http.Get(env.url + "/auth/invite?token=" + inv.Token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		raw, _ := io.ReadAll(resp.Body)
+		t.Fatalf("preview: %d %s", resp.StatusCode, raw)
+	}
+	var preview map[string]any
+	if err := json.NewDecoder(resp.Body).Decode(&preview); err != nil {
+		t.Fatal(err)
+	}
+	if preview["role"] != "moderator" {
+		t.Fatalf("preview must report the granted role, got %v", preview["role"])
+	}
+	for _, leak := range []string{"token", "invite_id", "consumed_by", "created_by", "note"} {
+		if _, ok := preview[leak]; ok {
+			t.Fatalf("preview leaks %q: %v", leak, preview)
+		}
+	}
+
+	// Previewing is not redeeming: the same token must still create an account.
+	payload, _ := json.Marshal(map[string]string{
+		"token": inv.Token, "username": "prev", "password": "prev-password-123",
+	})
+	accept, err := http.Post(env.url+"/auth/invite/accept", "application/json", bytes.NewReader(payload))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer accept.Body.Close()
+	if accept.StatusCode != http.StatusCreated {
+		raw, _ := io.ReadAll(accept.Body)
+		t.Fatalf("a previewed invite must still be redeemable: %d %s", accept.StatusCode, raw)
+	}
+}
+
+// A bad or expired token is rejected by preview instead of rendering a signup form that
+// would fail on submit.
+func TestInvitePreviewRejectsUnknownToken(t *testing.T) {
+	t.Parallel()
+	env := newFullEnv(t)
+	for _, token := range []string{"", "not-a-real-token"} {
+		resp, err := http.Get(env.url + "/auth/invite?token=" + token)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusBadRequest {
+			t.Fatalf("token %q: expected 400, got %d", token, resp.StatusCode)
+		}
+	}
+}

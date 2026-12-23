@@ -27,7 +27,7 @@ export function Deliveries() {
       <h1>Teslimatlar</h1>
       {uncertain > 0 && <div className="banner warn">{uncertain} belirsiz dış işlem mutabakat bekliyor.</div>}
       <div className="card">
-        <table>
+        <div className="table-wrap"><table className="responsive">
           <thead>
             <tr>
               <th>Teslimat</th>
@@ -50,7 +50,7 @@ export function Deliveries() {
               </tr>
             ))}
           </tbody>
-        </table>
+        </table></div>
       </div>
     </div>
   )

@@ -13,7 +13,7 @@ async function login(page: import('@playwright/test').Page) {
 test('admin can open Telegram onboarding and sees a clear failure for a bad token', async ({ page }) => {
   await login(page)
   await page.getByRole('link', { name: 'Yönetim' }).click()
-  await page.getByRole('link', { name: 'Telegram', exact: true }).click()
+  await page.getByLabel('Yönetim bölümleri').getByRole('link', { name: 'Telegram' }).click()
 
   await expect(page.getByRole('heading', { name: 'Telegram' })).toBeVisible()
   await expect(page.getByText('Kayıtlı bot yok.')).toBeVisible()

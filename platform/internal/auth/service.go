@@ -48,6 +48,8 @@ var (
 	ErrRateLimited    = errors.New("auth: too many attempts")
 	ErrInviteInvalid  = errors.New("auth: invite invalid or expired")
 	ErrStaleSession   = errors.New("auth: session no longer valid")
+	// ErrUsernameTaken reports a signup collision on the normalized username.
+	ErrUsernameTaken = errors.New("auth: username already taken")
 )
 
 // TokenHash is the canonical stored form of every bearer secret.
@@ -215,7 +217,9 @@ func (s *Service) AcceptInvite(ctx context.Context, token, username, password st
 		user domain.User
 	)
 	err = s.DB.Tx(ctx, func(tx *sql.Tx) error {
-		inv, err := db.ConsumeInvite(ctx, tx, TokenHash(token), "pending")
+		// Read the invite without consuming it yet: `consumed_by` references users, so the
+		// account must exist before the invite can record who used it.
+		inv, err := db.PeekInvite(ctx, tx, TokenHash(token))
 		if err != nil {
 			if errors.Is(err, db.ErrNotFound) {
 				return ErrInviteInvalid
@@ -228,14 +232,20 @@ func (s *Service) AcceptInvite(ctx context.Context, token, username, password st
 		}
 		if err := db.CreateUser(ctx, tx, user, s.defaultLimits); err != nil {
 			if db.IsUniqueViolation(err) {
-				return errors.New("auth: username already taken")
+				return ErrUsernameTaken
 			}
 			return err
 		}
-		// Re-point the invite at the new user for a complete audit trail.
-		_, err = tx.ExecContext(ctx, `UPDATE invites SET consumed_by = ? WHERE token_hash = ?`,
-			user.ID, TokenHash(token))
-		return err
+		// Now the user exists, so the single-use consumption can record them. Doing it in
+		// the same transaction means a failed signup leaves the invite usable, and two
+		// concurrent redemptions cannot both succeed.
+		if _, err := db.ConsumeInvite(ctx, tx, TokenHash(token), user.ID); err != nil {
+			if errors.Is(err, db.ErrNotFound) {
+				return ErrInviteInvalid
+			}
+			return err
+		}
+		return nil
 	})
 	if err != nil {
 		return nil, "", "", time.Time{}, err

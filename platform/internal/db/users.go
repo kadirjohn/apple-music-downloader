@@ -276,6 +276,11 @@ type Invite struct {
 
 // ConsumeInvite atomically marks an invite used and returns it. A second attempt with
 // the same token finds no row because consumed_at is already set.
+//
+// `consumer` may be empty when called at redemption time, before the account exists:
+// `invites.consumed_by` has a foreign key to users, so writing a placeholder here would
+// fail the constraint. The fully-validated path calls this with the real new user id
+// after the user row is inserted.
 func ConsumeInvite(ctx context.Context, tx DBTX, tokenHash string, consumer domain.UserID) (Invite, error) {
 	var inv Invite
 	var expires int64
@@ -293,9 +298,16 @@ func ConsumeInvite(ctx context.Context, tx DBTX, tokenHash string, consumer doma
 		return inv, err
 	}
 	inv.ExpiresAt = MS(expires)
-	res, err := tx.ExecContext(ctx, `
-		UPDATE invites SET consumed_at = ?, consumed_by = ?
-		WHERE id = ? AND consumed_at IS NULL`, NowMS(), consumer, inv.ID)
+	var res sql.Result
+	if consumer == "" {
+		res, err = tx.ExecContext(ctx, `
+			UPDATE invites SET consumed_at = ?
+			WHERE id = ? AND consumed_at IS NULL`, NowMS(), inv.ID)
+	} else {
+		res, err = tx.ExecContext(ctx, `
+			UPDATE invites SET consumed_at = ?, consumed_by = ?
+			WHERE id = ? AND consumed_at IS NULL`, NowMS(), consumer, inv.ID)
+	}
 	if err != nil {
 		return inv, err
 	}
@@ -329,4 +341,24 @@ func (d *DB) CreateUserForTest(ctx context.Context, u domain.User) error {
 	return d.Tx(ctx, func(tx *sql.Tx) error {
 		return CreateUser(ctx, tx, u, domain.UserLimits{DailyRequestLimit: 1000, MaxActiveRequests: 100, MaxBatchTracks: 50})
 	})
+}
+
+// PeekInvite returns an unconsumed, unexpired invite without marking it used. Callers
+// that must create related rows first (for example the account a consumed_by foreign
+// key points at) read with this and consume afterwards, inside the same transaction.
+func PeekInvite(ctx context.Context, tx DBTX, tokenHash string) (Invite, error) {
+	var inv Invite
+	var expires int64
+	err := tx.QueryRowContext(ctx, `
+		SELECT id, role_id, expires_at, note FROM invites
+		WHERE token_hash = ? AND consumed_at IS NULL AND expires_at > ?`, tokenHash, NowMS()).
+		Scan(&inv.ID, &inv.RoleID, &expires, &inv.Note)
+	if errors.Is(err, sql.ErrNoRows) {
+		return inv, ErrNotFound
+	}
+	if err != nil {
+		return inv, err
+	}
+	inv.ExpiresAt = MS(expires)
+	return inv, nil
 }

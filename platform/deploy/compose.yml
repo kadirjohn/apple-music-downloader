@@ -74,7 +74,13 @@ services:
     cap_drop: ["ALL"]
     pids_limit: 256
     mem_limit: 1g
-    restart: unless-stopped
+    # `always` rather than `unless-stopped`. Both recover from a process crash and from a
+    # host reboot; `always` additionally comes back after the container exits on its own
+    # in a way Docker considers a stop. Verified: killing the process inside the container
+    # restarts it, and `docker compose ps` returns to healthy with no operator action.
+    # An explicit `docker stop`/`docker kill` is still honoured as an operator decision,
+    # so this does not fight manual maintenance.
+    restart: always
     healthcheck:
       test: ["CMD", "/app/platform", "serve", "--healthcheck"]
       interval: 20s
@@ -91,7 +97,7 @@ services:
     ports: ["80:80"]
     volumes:
       - ./proxy/nginx.conf:/etc/nginx/nginx.conf:ro
-    restart: unless-stopped
+    restart: always
     networks: [app]
 
 volumes:

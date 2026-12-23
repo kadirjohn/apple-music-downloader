@@ -1,6 +1,17 @@
 import { render, screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
-import { Empty, ErrorBanner, formatBytes, formatDuration, Skeleton, StateBadge } from '../components/ui'
+import {
+  Empty,
+  ErrorBanner,
+  formatBytes,
+  formatDuration,
+  maintenanceLabel,
+  resolutionLabel,
+  roleLabel,
+  Skeleton,
+  StateBadge,
+  tagLabel,
+} from '../components/ui'
 
 describe('StateBadge', () => {
   it('renders localized labels for known states', () => {
@@ -8,9 +19,29 @@ describe('StateBadge', () => {
     expect(screen.getByText('Hazır')).toBeInTheDocument()
   })
 
-  it('falls back to the raw state for unknown values', () => {
+  it('never shows a raw enum to the user', () => {
+    // An unmapped backend code must still read as words, not as `weird_state`.
     render(<StateBadge state="weird_state" />)
-    expect(screen.getByText('weird_state')).toBeInTheDocument()
+    expect(screen.getByText('Weird state')).toBeInTheDocument()
+    expect(screen.queryByText('weird_state')).toBeNull()
+  })
+
+  it('labels resolution kinds in words', () => {
+    expect(resolutionLabel('telegram_cache_hit')).toBe('Telegram önbelleğinden')
+    expect(resolutionLabel('new_acquisition')).toBe('Yeni hazırlama')
+  })
+
+  it('renders a tag with exactly one hash', () => {
+    // The API may return slugs bare or prefixed; both must print one '#'.
+    expect(tagLabel('ambient')).toBe('#ambient')
+    expect(tagLabel('#ambient')).toBe('#ambient')
+    expect(tagLabel('##ambient')).toBe('#ambient')
+  })
+
+  it('labels maintenance modes and roles in words', () => {
+    expect(maintenanceLabel('ingest_paused')).toBe('Yeni hazırlama durduruldu')
+    expect(roleLabel('owner')).toBe('Sahip')
+    expect(roleLabel('moderator')).toBe('Moderatör')
   })
 
   it('uses a danger tone for failures', () => {

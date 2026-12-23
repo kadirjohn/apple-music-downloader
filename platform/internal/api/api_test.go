@@ -2,8 +2,10 @@ package api_test
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -258,3 +260,30 @@ func postRaw(t *testing.T, c *http.Client, url, csrf string, body []byte) (int, 
 	_, _ = copyAll(buf, resp.Body)
 	return resp.StatusCode, []byte(buf.String())
 }
+
+// post issues an authenticated, CSRF-carrying JSON mutation as the logged-in user.
+func (e fullEnv) post(t *testing.T, path string, body map[string]any) (int, []byte) {
+	t.Helper()
+	payload, err := json.Marshal(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req, err := http.NewRequest(http.MethodPost, e.url+path, bytes.NewReader(payload))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	if e.csrf != "" {
+		req.Header.Set("X-CSRF-Token", e.csrf)
+	}
+	resp, err := e.client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(resp.Body)
+	return resp.StatusCode, raw
+}
+
+// urlWithCSRF is the absolute URL for a path served by this test server.
+func (e fullEnv) urlWithCSRF(path string) string { return e.url + path }

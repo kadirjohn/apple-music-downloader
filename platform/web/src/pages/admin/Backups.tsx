@@ -51,7 +51,7 @@ export function Backups() {
       {runs.length === 0 && <Empty title="Henüz yedek yok." />}
       {runs.length > 0 && (
         <div className="card">
-          <table>
+          <div className="table-wrap"><table className="responsive">
             <thead>
               <tr>
                 <th>ID</th>
@@ -76,7 +76,7 @@ export function Backups() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </table></div>
         </div>
       )}
       {report && (

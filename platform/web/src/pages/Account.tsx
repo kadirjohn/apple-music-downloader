@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { ApiError } from '../api/client'
 import { authApi, requestsApi } from '../api/endpoints'
 import { useAuth } from '../auth/AuthContext'
-import { ErrorBanner } from '../components/ui'
+import { ErrorBanner, modeLabel } from '../components/ui'
 
 export function Account() {
   const { user } = useAuth()
@@ -37,7 +37,7 @@ export function Account() {
         <p>
           <strong>{user?.username}</strong> · <span className="muted">{user?.role}</span>
         </p>
-        <p className="small muted">Kullanılabilir teslim yöntemleri: {user?.allowed_modes.join(', ') || '—'}</p>
+        <p className="small muted">Kullanılabilir teslim yöntemleri: {user?.allowed_modes.map(modeLabel).join(', ') || '—'}</p>
         {limits && (
           <p className="small muted">
             Günlük talep limiti: {limits.daily_request_limit} · Eşzamanlı: {limits.max_active_requests} · Aktif:{' '}

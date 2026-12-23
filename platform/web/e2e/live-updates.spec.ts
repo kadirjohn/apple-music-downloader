@@ -16,7 +16,7 @@ test('request list updates from the live event stream', async ({ page }) => {
   // Create a request for a seeded track.
   await page.getByLabel('Arama').fill('Quiet')
   await page.getByRole('button', { name: 'Ara' }).click()
-  await page.locator('table tbody tr').first().getByRole('link').first().click()
+  await page.locator('a.track-row').first().click()
   await expect(page.getByRole('heading', { name: 'Kalite' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Talebi oluştur' })).toBeEnabled()
   await page.getByRole('button', { name: 'Talebi oluştur' }).click()

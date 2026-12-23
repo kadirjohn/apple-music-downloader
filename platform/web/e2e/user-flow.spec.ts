@@ -5,7 +5,7 @@ const PASS = process.env.E2E_PASS ?? 'owner-password-123'
 
 test('user can log in, search, request and download a prepared file', async ({ page }) => {
   await page.goto('/')
-  await expect(page.getByRole('heading', { name: 'AMDL Platform' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Giriş yap' })).toBeVisible()
   await page.getByLabel('Kullanıcı adı').fill(USER)
   await page.getByLabel('Parola').fill(PASS)
   await page.getByRole('button', { name: 'Giriş yap' }).click()
@@ -14,9 +14,9 @@ test('user can log in, search, request and download a prepared file', async ({ p
   await page.getByLabel('Arama').fill('Night')
   await page.getByRole('button', { name: 'Ara' }).click()
 
-  const firstResult = page.locator('table tbody tr').first()
+  const firstResult = page.locator('a.track-row').first()
   await expect(firstResult).toBeVisible()
-  await firstResult.getByRole('link').first().click()
+  await firstResult.click()
 
   await expect(page.getByRole('heading', { name: 'Kalite' })).toBeVisible()
   await page.getByRole('button', { name: 'Talebi oluştur' }).click()

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { ApiError } from '../../api/client'
 import { adminApi, type StoragePolicy, type StorageUsage } from '../../api/endpoints'
-import { ErrorBanner, formatBytes, Skeleton } from '../../components/ui'
+import { ErrorBanner, formatBytes, Skeleton, presetLabel } from '../../components/ui'
 
 const PRESETS = [
   { key: 'telegram_only', title: 'Telegram Only', desc: 'Native bot/kanal üzerinden teslim.', caps: ['telegram_native'], fallback: false, library: false },
@@ -73,7 +73,9 @@ export function Storage() {
         <button className="primary" onClick={save} disabled={selected === policy.preset}>
           Kaydet
         </button>
-        <span className="small muted">Aktif preset: {policy.preset} · sürüm {policy.version}</span>
+        <span className="small muted">
+          Aktif: {presetLabel(policy.preset)} · sürüm {policy.version}
+        </span>
       </div>
       {usage && (
         <div className="card">

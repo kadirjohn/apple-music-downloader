@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -33,6 +34,7 @@ import (
 	"github.com/kadirjohn/amdl-platform/internal/providers"
 	"github.com/kadirjohn/amdl-platform/internal/providers/amdl"
 	"github.com/kadirjohn/amdl-platform/internal/providers/fixture"
+	"github.com/kadirjohn/amdl-platform/internal/providers/licensedremote"
 	"github.com/kadirjohn/amdl-platform/internal/providers/upload"
 	"github.com/kadirjohn/amdl-platform/internal/queue"
 	"github.com/kadirjohn/amdl-platform/internal/requests"
@@ -143,7 +145,29 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	// registered — it serves bytes an operator supplied and holds no remote credential.
 	fixtureEnabled := cfg.FixtureProviderEnabled || cfg.Env != config.EnvProduction
 	uploadProvider := upload.New(staging)
-	registry := providers.NewRegistry(fixture.Guarded(fixtureEnabled), uploadProvider)
+	provList := []providers.Provider{fixture.Guarded(fixtureEnabled), uploadProvider}
+	// The authorized-remote source is optional: it exists only when an operator names an
+	// origin they hold a license for.
+	if cfg.LicensedRemoteBaseURL != "" {
+		token := ""
+		if cfg.LicensedRemoteTokenFile != "" {
+			raw, terr := os.ReadFile(cfg.LicensedRemoteTokenFile)
+			if terr != nil {
+				return nil, fmt.Errorf("read licensed remote token: %w", terr)
+			}
+			token = strings.TrimSpace(string(raw))
+		}
+		lr, lerr := licensedremote.New(licensedremote.Config{
+			BaseURL: cfg.LicensedRemoteBaseURL, Token: token,
+			MaxBytes: cfg.LicensedRemoteMaxBytes, AllowPrivate: cfg.LicensedRemoteAllowPrivate,
+		})
+		if lerr != nil {
+			return nil, lerr
+		}
+		provList = append(provList, lr)
+		log.Info("licensed remote provider enabled", "origin", cfg.LicensedRemoteBaseURL)
+	}
+	registry := providers.NewRegistry(provList...)
 
 	limitEngine := workers.NewLimitEngine(d, log, fixture.ID)
 	limitEngine.Now = utcNow

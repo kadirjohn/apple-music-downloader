@@ -73,6 +73,13 @@ type Config struct {
 	TelegramLocalBaseURL   string
 	FixtureProviderEnabled bool
 
+	// LicensedRemote, when set, registers the authorized-remote provider. The origin is
+	// operator configuration only: a request can never choose the host.
+	LicensedRemoteBaseURL      string
+	LicensedRemoteTokenFile    string
+	LicensedRemoteMaxBytes     int64
+	LicensedRemoteAllowPrivate bool
+
 	AMDLDiagnosticsEnabled bool
 	AMDLBaseURL            string
 
@@ -240,6 +247,10 @@ func loadFrom(getenv func(string) string) (Config, error) {
 	set("PLATFORM_REMOTE_STORE_CREDENTIALS_FILE", &c.RemoteStoreCredentialsFile)
 	set("PLATFORM_TELEGRAM_LOCAL_BASE_URL", &c.TelegramLocalBaseURL)
 	setBool("PLATFORM_FIXTURE_PROVIDER_ENABLED", &c.FixtureProviderEnabled)
+	set("PLATFORM_LICENSED_REMOTE_BASE_URL", &c.LicensedRemoteBaseURL)
+	set("PLATFORM_LICENSED_REMOTE_TOKEN_FILE", &c.LicensedRemoteTokenFile)
+	setInt64("PLATFORM_LICENSED_REMOTE_MAX_BYTES", &c.LicensedRemoteMaxBytes)
+	setBool("PLATFORM_LICENSED_REMOTE_ALLOW_PRIVATE", &c.LicensedRemoteAllowPrivate)
 	setBool("PLATFORM_AMDL_DIAGNOSTICS_ENABLED", &c.AMDLDiagnosticsEnabled)
 	set("PLATFORM_AMDL_BASE_URL", &c.AMDLBaseURL)
 	set("PLATFORM_LOG_LEVEL", &c.LogLevel)

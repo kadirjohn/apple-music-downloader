@@ -22,5 +22,6 @@ test('storage page reflects the active preset from the server', async ({ page })
 
 test('dashboard shows the maintenance mode', async ({ page }) => {
   await login(page)
-  await expect(page.getByText(/Mod: \w+/)).toBeVisible()
+  await expect(page.getByText('Bakım ve sağlık')).toBeVisible()
+  await expect(page.getByText('Normal', { exact: true })).toBeVisible()
 })

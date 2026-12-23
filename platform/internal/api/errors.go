@@ -79,6 +79,8 @@ func mapError(err error) (int, string, string) {
 		return http.StatusUnauthorized, "unauthenticated", humanMessage("unauthenticated")
 	case errors.Is(err, auth.ErrInviteInvalid):
 		return http.StatusBadRequest, "invite_invalid", humanMessage("invite_invalid")
+	case errors.Is(err, auth.ErrUsernameTaken):
+		return http.StatusConflict, "username_taken", humanMessage("username_taken")
 	case errors.Is(err, delivery.ErrGrantNotFound):
 		return http.StatusNotFound, "grant_not_found", humanMessage("grant_not_found")
 	case errors.Is(err, delivery.ErrGrantExpired), errors.Is(err, delivery.ErrLocationExpired):
@@ -111,6 +113,8 @@ func humanMessage(code string) string {
 		return "Çok fazla deneme. Lütfen biraz sonra tekrar deneyin."
 	case "account_suspended":
 		return "Hesap askıya alınmış."
+	case "username_taken":
+		return "Bu kullanıcı adı kullanılıyor."
 	case "invite_invalid":
 		return "Davet geçersiz veya süresi dolmuş."
 	case "idempotency_conflict":

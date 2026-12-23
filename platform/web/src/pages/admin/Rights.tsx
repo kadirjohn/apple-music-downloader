@@ -34,7 +34,7 @@ export function Rights() {
       {error && <ErrorBanner message={error} />}
       {notice && <div className="banner info">{notice}</div>}
       <div className="card">
-        <table>
+        <div className="table-wrap"><table className="responsive">
           <thead>
             <tr>
               <th>Kapsam</th>
@@ -71,7 +71,7 @@ export function Rights() {
               </tr>
             ))}
           </tbody>
-        </table>
+        </table></div>
       </div>
     </div>
   )

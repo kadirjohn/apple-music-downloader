@@ -309,11 +309,38 @@ export interface StorageUsage {
   staging_reserved_bytes: number
 }
 
+/** The rate-limit policy contract (`internal/limits.Policy`). */
+export interface ProviderPolicy {
+  policy_id?: string
+  scope_id?: string
+  mode?: 'fixed' | 'adaptive'
+  daily_budget?: number
+  window_seconds?: number
+  min_interval_seconds?: number
+  fixed_cooldown_seconds?: number
+  transient_base_wait_seconds?: number
+  transient_max_wait_seconds?: number
+  success_hold_down_seconds?: number
+  max_concurrent?: number
+  max_attempts?: number
+  version?: number
+}
+
+export interface ProviderRuleEvent {
+  provider_id: string
+  outcome: string
+  http_status: number
+  safe_error_code: string
+  requested_at: string
+  retry_after_ms?: number
+  cooldown_until?: string
+}
+
 export interface ProvidersResponse {
   providers: {
     provider_id: string
     enabled: boolean
-    policy: Record<string, unknown>
+    policy: ProviderPolicy
     next_allowed_at: string
     cooldown_until: string
     paused_reason: string
@@ -322,7 +349,7 @@ export interface ProvidersResponse {
     configured_budget: number
     telemetry_coverage: string
   }[]
-  events: { provider_id: string; outcome: string; http_status: number; safe_error_code: string; requested_at: string }[]
+  events: ProviderRuleEvent[]
 }
 
 export interface MaintenanceState {

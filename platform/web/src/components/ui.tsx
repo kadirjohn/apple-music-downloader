@@ -1,81 +1,288 @@
 import type { ReactNode } from 'react'
+import { IconAlert, IconCheck, IconClock, IconInfo, IconInbox } from './icons'
 
-export function StateBadge({ state }: { state: string }) {
-  const tone =
-    state === 'ready' || state === 'fulfilled' || state === 'succeeded' || state === 'ready_ok'
-      ? 'ok'
-      : state === 'failed' || state === 'denied' || state === 'cancelled' || state === 'error'
-        ? 'err'
-        : state === 'needs_review' || state === 'waiting' || state === 'retry_wait' ||
-          state === 'uncertain' || state === 'needs_acquisition'
-        ? 'warn'
-        : 'info'
-  const labels: Record<string, string> = {
-    queued: 'Sırada',
-    waiting: 'Bekliyor',
-    processing: 'İşleniyor',
-    ready: 'Hazır',
-    delivering: 'Gönderiliyor',
-    fulfilled: 'Tamamlandı',
-    needs_review: 'İnceleme gerekli',
-    failed: 'Hata',
-    cancelled: 'İptal',
-    denied: 'İzin yok',
-    running: 'Çalışıyor',
-    paused: 'Duraklatıldı',
-    waiting_rate_limit: 'Sağlayıcı beklemede',
-    retry_wait: 'Yeniden deneme bekliyor',
-    succeeded: 'Başarılı',
-    uncertain: 'Belirsiz',
-    pending: 'Beklemede',
-    // Profile availability (catalog detail). Without these the page would show raw
-    // enum values, which is what the Track screen did before this was added.
-    needs_acquisition: 'Hazırlanacak',
-    unavailable: 'Şu anda erişilemiyor',
-    unknown: 'Bilinmiyor',
-  }
-  return <span className={`badge ${tone}`}>{labels[state] ?? state}</span>
+/**
+ * Human labels for every backend enum the UI can receive.
+ *
+ * The backend deliberately speaks in stable codes; the UI must never show one to a
+ * person. Every mapper takes an unknown string and always returns readable Turkish —
+ * an unmapped value falls back to a de-underscored, capitalised form rather than
+ * leaking `waiting_rate_limit` into a badge.
+ */
+function humanize(raw: string): string {
+  if (!raw) return '—'
+  const words = raw.replace(/[_-]+/g, ' ').trim()
+  return words.charAt(0).toUpperCase() + words.slice(1)
 }
 
+const STATE_LABELS: Record<string, string> = {
+  // request
+  queued: 'Sırada',
+  waiting: 'Bekliyor',
+  processing: 'Hazırlanıyor',
+  ready: 'Hazır',
+  delivering: 'Gönderiliyor',
+  fulfilled: 'Tamamlandı',
+  needs_review: 'İnceleme gerekli',
+  failed: 'Başarısız',
+  cancelled: 'İptal edildi',
+  denied: 'İzin verilmedi',
+  // job
+  running: 'Çalışıyor',
+  verifying: 'Doğrulanıyor',
+  publishing: 'Yayınlanıyor',
+  paused: 'Duraklatıldı',
+  waiting_rate_limit: 'Sağlayıcı bekleniyor',
+  retry_wait: 'Yeniden deneme',
+  // asset / location
+  pending: 'Beklemede',
+  unavailable: 'Kullanılamıyor',
+  revoked: 'Yetki kaldırıldı',
+  healthy: 'Sağlıklı',
+  suspect: 'Şüpheli',
+  missing: 'Bulunamadı',
+  blocked: 'Engelli',
+  removed: 'Silindi',
+  expired: 'Süresi doldu',
+  active: 'Etkin',
+  // delivery / operation
+  succeeded: 'Başarılı',
+  uncertain: 'Belirsiz',
+  // profile availability
+  needs_acquisition: 'Hazırlanacak',
+  // misc
+  unknown: 'Bilinmiyor',
+  disabled: 'Kapalı',
+  enabled: 'Açık',
+  ok: 'Tamam',
+}
+
+/** A friendly label for any backend state code. */
+export function stateLabel(state: string): string {
+  return STATE_LABELS[state] ?? humanize(state)
+}
+
+const RESOLUTION_LABELS: Record<string, string> = {
+  new_acquisition: 'Yeni hazırlama',
+  joined_inflight: 'Mevcut işe eklendi',
+  telegram_cache_hit: 'Telegram önbelleğinden',
+  local_ephemeral_hit: 'Geçici kopyadan',
+  local_library_hit: 'Yerel kütüphaneden',
+  remote_hit: 'Uzak depodan',
+}
+
+/** How this request resolved, in words a user would use. */
+export function resolutionLabel(kind: string): string {
+  return RESOLUTION_LABELS[kind] ?? humanize(kind)
+}
+
+const MODE_LABELS: Record<string, string> = {
+  telegram_native: 'Telegram',
+  local_ephemeral: 'Web indirme',
+  local_library: 'Yerel kütüphane',
+  web_remote: 'Uzak depo',
+}
+
+/** Delivery/storage mode label. */
+export function modeLabel(mode: string): string {
+  return MODE_LABELS[mode] ?? humanize(mode)
+}
+
+const MAINTENANCE_LABELS: Record<string, string> = {
+  normal: 'Normal',
+  ingest_paused: 'Yeni hazırlama durduruldu',
+  read_only: 'Salt okunur',
+  full_maintenance: 'Tam bakım',
+}
+
+/** Maintenance mode label. */
+export function maintenanceLabel(mode: string): string {
+  return MAINTENANCE_LABELS[mode] ?? humanize(mode)
+}
+
+const ROLE_LABELS: Record<string, string> = {
+  user: 'Kullanıcı',
+  moderator: 'Moderatör',
+  operator: 'Operatör',
+  admin: 'Yönetici',
+  owner: 'Sahip',
+}
+
+/** Account role label. */
+export function roleLabel(role: string): string {
+  return ROLE_LABELS[role] ?? humanize(role)
+}
+
+const PRESET_LABELS: Record<string, string> = {
+  telegram_only: 'Yalnızca Telegram',
+  telegram_first_web_fallback: 'Telegram öncelikli, web yedeği',
+  download_only: 'Yalnızca indirme',
+  local_library: 'Yerel kütüphane',
+  remote_web_hybrid: 'Uzak depo + karma',
+}
+
+/** Storage preset label. */
+export function presetLabel(preset: string): string {
+  return PRESET_LABELS[preset] ?? humanize(preset)
+}
+
+const TONE: Record<string, 'ok' | 'warn' | 'err' | 'info'> = {
+  ready: 'ok',
+  fulfilled: 'ok',
+  succeeded: 'ok',
+  healthy: 'ok',
+  active: 'ok',
+  enabled: 'ok',
+  failed: 'err',
+  denied: 'err',
+  cancelled: 'err',
+  missing: 'err',
+  revoked: 'err',
+  blocked: 'err',
+  needs_review: 'warn',
+  waiting: 'warn',
+  retry_wait: 'warn',
+  waiting_rate_limit: 'warn',
+  uncertain: 'warn',
+  suspect: 'warn',
+  needs_acquisition: 'warn',
+  pending: 'warn',
+  paused: 'warn',
+}
+
+/** The badge tone for a state, so colour is consistent across every screen. */
+export function stateTone(state: string): 'ok' | 'warn' | 'err' | 'info' {
+  return TONE[state] ?? 'info'
+}
+
+/** A coloured status pill that always shows human text. */
+export function StateBadge({ state }: { state: string }) {
+  return (
+    <span className={`badge ${stateTone(state)}`}>
+      <span className="dot" />
+      {stateLabel(state)}
+    </span>
+  )
+}
+
+/** A generic labelled pill for non-state values (roles, modes, presets). */
+export function Pill({ children, tone = 'info' }: { children: ReactNode; tone?: 'ok' | 'warn' | 'err' | 'info' }) {
+  return <span className={`badge ${tone}`}>{children}</span>
+}
+
+/** Placeholder rows while data loads; width tapers so it reads as content, not blocks. */
 export function Skeleton({ lines = 3 }: { lines?: number }) {
   return (
-    <div className="stack" aria-busy="true" aria-live="polite">
+    <div className="stack" aria-busy="true" aria-live="polite" aria-label="Yükleniyor">
       {Array.from({ length: lines }).map((_, i) => (
-        <div key={i} className="skeleton" style={{ width: `${90 - i * 12}%` }} />
+        <div key={i} className="skeleton" style={{ width: `${92 - i * 11}%` }} />
       ))}
     </div>
   )
 }
 
-export function Empty({ title, hint }: { title: string; hint?: string }) {
+/** Skeleton shaped like a list of tracks, so loading does not jump to a different layout. */
+export function TrackListSkeleton({ rows = 5 }: { rows?: number }) {
   return (
-    <div className="card muted" role="status">
-      <strong>{title}</strong>
-      {hint && <div className="small">{hint}</div>}
+    <div className="list" aria-busy="true" aria-label="Yükleniyor">
+      {Array.from({ length: rows }).map((_, i) => (
+        <div key={i} className="list-item">
+          <div className="row grow">
+            <div className="skeleton" style={{ width: 44, height: 44, borderRadius: 6 }} />
+            <div className="grow stack-sm">
+              <div className="skeleton" style={{ width: `${45 + (i % 3) * 10}%` }} />
+              <div className="skeleton" style={{ width: `${25 + (i % 2) * 8}%`, height: 10 }} />
+            </div>
+          </div>
+        </div>
+      ))}
     </div>
   )
 }
 
-export function ErrorBanner({ message }: { message: string }) {
-  // role="alert" makes the failure announced to assistive tech the moment it appears,
-  // and gives tests a stable hook that does not depend on copy.
+/** An empty state that says what would appear here and, when useful, what to do. */
+export function Empty({
+  title,
+  hint,
+  action,
+  icon = 'inbox',
+}: {
+  title: string
+  hint?: string
+  action?: ReactNode
+  icon?: 'inbox' | 'info' | 'clock'
+}) {
+  const Icon = icon === 'clock' ? IconClock : icon === 'info' ? IconInfo : IconInbox
+  return (
+    <div className="empty" role="status">
+      <span className="icon">
+        <Icon size={28} />
+      </span>
+      <strong>{title}</strong>
+      {hint && <div className="small" style={{ maxWidth: 420 }}>{hint}</div>}
+      {action && <div style={{ marginTop: 8 }}>{action}</div>}
+    </div>
+  )
+}
+
+/** Errors are announced immediately and never swallowed into a silent blank page. */
+export function ErrorBanner({ message, onRetry }: { message: string; onRetry?: () => void }) {
   return (
     <div className="banner err" role="alert" aria-live="assertive">
-      {message}
+      <IconAlert size={18} />
+      <span>{message}</span>
+      {onRetry && (
+        <button className="ghost" onClick={onRetry}>
+          Yeniden dene
+        </button>
+      )}
     </div>
   )
 }
 
-export function Stat({ label, value, hint }: { label: string; value: ReactNode; hint?: string }) {
+/** A positive confirmation that disappears on its own page change. */
+export function Notice({ message }: { message: string }) {
   return (
-    <div className="stat">
+    <div className="banner ok" role="status">
+      <IconCheck size={18} />
+      <span>{message}</span>
+    </div>
+  )
+}
+
+/** A neutral informational banner. */
+export function InfoBanner({ message, action }: { message: string; action?: ReactNode }) {
+  return (
+    <div className="banner info" role="status">
+      <IconInfo size={18} />
+      <span>{message}</span>
+      {action}
+    </div>
+  )
+}
+
+/** A single dashboard number. */
+export function Stat({
+  label,
+  value,
+  hint,
+  accent,
+}: {
+  label: string
+  value: ReactNode
+  hint?: string
+  accent?: boolean
+}) {
+  return (
+    <div className={`stat${accent ? ' accent' : ''}`}>
       <div className="v">{value}</div>
       <div className="l">{label}</div>
-      {hint && <div className="l small">{hint}</div>}
+      {hint && <div className="l xs">{hint}</div>}
     </div>
   )
 }
 
+/** Bytes in the largest sensible unit. */
 export function formatBytes(n: number): string {
   if (!n) return '0 B'
   const units = ['B', 'KB', 'MB', 'GB', 'TB']
@@ -88,9 +295,82 @@ export function formatBytes(n: number): string {
   return `${v.toFixed(v < 10 && i > 0 ? 1 : 0)} ${units[i]}`
 }
 
+/** A wait in seconds, phrased as a wait. */
 export function formatDuration(seconds: number): string {
+  if (!seconds || seconds < 1) return '<1 sn'
   if (seconds < 60) return `${Math.round(seconds)} sn`
   const m = Math.floor(seconds / 60)
   const s = Math.round(seconds % 60)
-  return `${m} dk ${s} sn`
+  if (m < 60) return s ? `${m} dk ${s} sn` : `${m} dk`
+  const h = Math.floor(m / 60)
+  return `${h} sa ${m % 60} dk`
+}
+
+/** Relative time, so a request age reads as "3 dk önce" rather than a timestamp. */
+export function relativeTime(iso: string | undefined, now: Date = new Date()): string {
+  if (!iso) return '—'
+  const then = new Date(iso)
+  const diff = (now.getTime() - then.getTime()) / 1000
+  if (Number.isNaN(diff)) return '—'
+  if (diff < 0) return formatDuration(-diff) + ' sonra'
+  if (diff < 45) return 'az önce'
+  if (diff < 3600) return `${Math.round(diff / 60)} dk önce`
+  if (diff < 86400) return `${Math.round(diff / 3600)} sa önce`
+  if (diff < 604800) return `${Math.round(diff / 86400)} gün önce`
+  return then.toLocaleDateString('tr-TR')
+}
+
+/** A short duration like 3:42 for track length. */
+export function clockDuration(ms: number | undefined): string {
+  if (!ms) return '—'
+  const total = Math.round(ms / 1000)
+  const m = Math.floor(total / 60)
+  const s = total % 60
+  return `${m}:${s.toString().padStart(2, '0')}`
+}
+
+/**
+ * Deterministic initials for cover art, derived from the title so a track always gets
+ * the same tile. This is presentation, not metadata: it never claims to be artwork.
+ */
+export function artInitials(text: string): string {
+  const words = text.trim().split(/\s+/).filter(Boolean)
+  if (words.length === 0) return '♪'
+  if (words.length === 1) return words[0].slice(0, 2).toUpperCase()
+  return (words[0][0] + words[1][0]).toUpperCase()
+}
+
+/** Cover-art placeholder sized by context. */
+export function Art({ text, size = 'sm' }: { text: string; size?: 'sm' | 'md' | 'xl' }) {
+  return (
+    <div className={`art art-${size}`} aria-hidden="true">
+      {artInitials(text)}
+    </div>
+  )
+}
+
+/**
+ * A tag rendered with exactly one leading '#', whatever form the API used. Slugs may
+ * arrive bare from the database or already prefixed from the catalog projection, and a
+ * UI that assumes one of them prints '##tag'.
+ */
+export function tagLabel(tag: string): string {
+  const trimmed = tag.trim().replace(/^#+/, '')
+  return trimmed ? `#${trimmed}` : ''
+}
+
+/** A list of hashtag pills with single hashes. */
+export function TagList({ tags, max }: { tags: string[]; max?: number }) {
+  const shown = max ? tags.slice(0, max) : tags
+  if (shown.length === 0) return null
+  return (
+    <div className="row" style={{ gap: 'var(--s-2)' }}>
+      {shown.map((t) => (
+        <span key={t} className="badge info">
+          {tagLabel(t)}
+        </span>
+      ))}
+      {max && tags.length > max ? <span className="small faint">+{tags.length - max}</span> : null}
+    </div>
+  )
 }

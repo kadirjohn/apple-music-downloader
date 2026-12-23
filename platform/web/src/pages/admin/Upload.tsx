@@ -113,7 +113,7 @@ export function Upload() {
       {result && (
         <div className="card stack">
           <h2>Kaydedildi</h2>
-          <table>
+          <div className="table-wrap"><table className="responsive">
             <tbody>
               <tr>
                 <th>Konteyner</th>
@@ -148,7 +148,7 @@ export function Upload() {
                 </td>
               </tr>
             </tbody>
-          </table>
+          </table></div>
           {result.recoverability === 'location_only' && (
             <p className="muted small">
               Kalıcı bir kopya (yerel kütüphane veya uzak depo) yayınlanmadığı sürece bu dosya web

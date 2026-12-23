@@ -14,20 +14,23 @@ import (
 // package shared by providers, workers and db without import cycles.
 
 // Policy is the admin-configurable pacing policy for one scope.
+// Policy is the operator-tunable rate-limit contract. The JSON tags are part of the
+// admin API: without them the wire format is Go field names, which is both a leaky
+// abstraction and impossible for a client to depend on.
 type Policy struct {
-	ID                       string
-	ScopeID                  string
-	Mode                     Mode
-	DailyBudget              int64
-	WindowSeconds            int64
-	MinIntervalSeconds       int64
-	FixedCooldownSeconds     int64
-	TransientBaseWaitSeconds int64
-	TransientMaxWaitSeconds  int64
-	SuccessHoldDownSeconds   int64
-	MaxConcurrent            int
-	MaxAttempts              int
-	Version                  int64
+	ID                       string `json:"policy_id"`
+	ScopeID                  string `json:"scope_id"`
+	Mode                     Mode   `json:"mode"`
+	DailyBudget              int64  `json:"daily_budget"`
+	WindowSeconds            int64  `json:"window_seconds"`
+	MinIntervalSeconds       int64  `json:"min_interval_seconds"`
+	FixedCooldownSeconds     int64  `json:"fixed_cooldown_seconds"`
+	TransientBaseWaitSeconds int64  `json:"transient_base_wait_seconds"`
+	TransientMaxWaitSeconds  int64  `json:"transient_max_wait_seconds"`
+	SuccessHoldDownSeconds   int64  `json:"success_hold_down_seconds"`
+	MaxConcurrent            int    `json:"max_concurrent"`
+	MaxAttempts              int    `json:"max_attempts"`
+	Version                  int64  `json:"version"`
 }
 
 // Mode selects fixed or adaptive cooldown computation.

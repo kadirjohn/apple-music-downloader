@@ -61,7 +61,7 @@ export function Assets() {
       )}
       {assets && assets.length > 0 && (
         <div className="card">
-          <table>
+          <div className="table-wrap"><table className="responsive">
             <thead>
               <tr>
                 <th>Parça</th>
@@ -112,7 +112,7 @@ export function Assets() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </table></div>
         </div>
       )}
     </div>

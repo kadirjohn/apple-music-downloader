@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api, ApiError, type RequestList } from '../../api/client'
-import { Empty, ErrorBanner, Skeleton, StateBadge } from '../../components/ui'
+import { Empty, ErrorBanner, relativeTime, resolutionLabel, Skeleton, StateBadge } from '../../components/ui'
 
 export function AdminRequests() {
   const [data, setData] = useState<RequestList | null>(null)
@@ -21,7 +21,7 @@ export function AdminRequests() {
     <div className="stack">
       <h1>Talepler</h1>
       <div className="card">
-        <table>
+        <div className="table-wrap"><table className="responsive">
           <thead>
             <tr>
               <th>Talep</th>
@@ -43,13 +43,13 @@ export function AdminRequests() {
                 <td>
                   <StateBadge state={r.state} />
                 </td>
-                <td className="small muted">{r.resolution_kind}</td>
+                <td className="small muted">{resolutionLabel(r.resolution_kind)}</td>
                 <td className="small muted">{r.delivery_preference}</td>
-                <td className="small muted">{new Date(r.created_at).toLocaleString('tr-TR')}</td>
+                <td className="small muted">{relativeTime(r.created_at)}</td>
               </tr>
             ))}
           </tbody>
-        </table>
+        </table></div>
       </div>
     </div>
   )

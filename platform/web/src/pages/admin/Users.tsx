@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { ApiError } from '../../api/client'
 import { adminApi, type AdminUser } from '../../api/endpoints'
-import { ErrorBanner, Skeleton } from '../../components/ui'
+import { ErrorBanner, roleLabel, Skeleton, stateLabel } from '../../components/ui'
 
 export function Users() {
   const [users, setUsers] = useState<AdminUser[] | null>(null)
@@ -55,7 +55,7 @@ export function Users() {
         </div>
       )}
       <div className="card">
-        <table>
+        <div className="table-wrap"><table className="responsive">
           <thead>
             <tr>
               <th>Kullanıcı</th>
@@ -73,7 +73,7 @@ export function Users() {
                   <div className="muted small mono">{u.user_id}</div>
                 </td>
                 <td>
-                  <select value={u.role} onChange={(e) => patch(u.user_id, { role: e.target.value })} aria-label="Rol">
+                  <select value={roleLabel(u.role)} onChange={(e) => patch(u.user_id, { role: e.target.value })} aria-label="Rol">
                     {['user', 'moderator', 'operator', 'admin', 'owner'].map((r) => (
                       <option key={r} value={r}>
                         {r}
@@ -82,7 +82,7 @@ export function Users() {
                   </select>
                 </td>
                 <td>
-                  <span className={`badge ${u.status === 'enabled' ? 'ok' : 'warn'}`}>{u.status}</span>
+                  <span className={`badge ${u.status === 'enabled' ? 'ok' : 'warn'}`}>{stateLabel(u.status)}</span>
                 </td>
                 <td className="small muted">
                   günlük {u.limits?.daily_request_limit} · aktif {u.limits?.max_active_requests} · batch {u.limits?.max_batch_tracks}
@@ -98,7 +98,7 @@ export function Users() {
               </tr>
             ))}
           </tbody>
-        </table>
+        </table></div>
       </div>
     </div>
   )

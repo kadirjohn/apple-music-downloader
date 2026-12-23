@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { ApiError } from '../../api/client'
 import { adminApi, type AdminTrack } from '../../api/endpoints'
-import { Empty, ErrorBanner, Skeleton } from '../../components/ui'
+import { Empty, ErrorBanner, Skeleton, tagLabel } from '../../components/ui'
 
 export function Library() {
   const [tracks, setTracks] = useState<AdminTrack[] | null>(null)
@@ -38,7 +38,7 @@ export function Library() {
       {error && <ErrorBanner message={error} />}
       {notice && <div className="banner info">{notice}</div>}
       <div className="card">
-        <table>
+        <div className="table-wrap"><table className="responsive">
           <thead>
             <tr>
               <th>Parça</th>
@@ -55,7 +55,7 @@ export function Library() {
                   <div className="muted small">{t.artist}</div>
                 </td>
                 <td>{t.rights_mapped ? <span className="badge ok">Eşleşti</span> : <span className="badge warn">Eksik</span>}</td>
-                <td className="small muted">{t.tags.map((x) => `#${x}`).join(' ') || '—'}</td>
+                <td className="small muted">{t.tags.map(tagLabel).join(' ') || '—'}</td>
                 <td>
                   <button
                     onClick={() => {
@@ -70,7 +70,7 @@ export function Library() {
               </tr>
             ))}
           </tbody>
-        </table>
+        </table></div>
       </div>
       {editing && (
         <div className="card stack">

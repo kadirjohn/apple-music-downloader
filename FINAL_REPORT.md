@@ -336,3 +336,25 @@ snapshot and reporting `ok:true` with `integrity_ok:false`; Telegram wire types 
 JSON tags; `last_verified_at` scanned into `*time.Time`; container tmpfs ownership;
 unclassified acquisition errors hiding their cause; Telegram-first requests without a
 download button; profile preselecting a container the source cannot produce.
+
+---
+
+## 10. Left running
+
+A clean instance is running for inspection:
+
+```text
+http://127.0.0.1:18099      SPA + API
+login: owner / owner-password-123
+data:  /tmp/amdl-live        (DB, staging, library, master key)
+```
+
+It has the fixture catalog and **one real uploaded file** (a 352,844-byte 44.1 kHz
+stereo PCM WAV, `recoverability=location_only`) attached to the first demo track, so
+the upload and assets pages can be tried immediately.
+
+Stop it with `lsof -ti :18099 | xargs kill`. To start fresh instead:
+
+```bash
+cd platform && make build && make seed && make run
+```

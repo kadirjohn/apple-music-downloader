@@ -1708,3 +1708,16 @@ Highlights:
 Evidence: `go vet` clean, 22 packages under `-race`, 11 Vitest, 17 Playwright,
 `tsc --noEmit` clean, build OK. Every fix was validated by reverting it and watching the
 new test fail.
+
+### Fourth pass — Remote Web delivery, admin operations, isolated test runs
+
+- **Remote Web delivers.** Grants stream from the object store with Range honoured at the
+  store; the request snapshot reports `web_remote`; the store is wired only when
+  configured and fails closed otherwise. Three tests, two mutation-checked.
+- **Admin Requests list fixed.** An unfiltered call produced `WHERE user_id = ''` and
+  showed nothing; an empty id now means every user.
+- **Three missing admin operations built** — provider cooldown/quota, per-user quotas,
+  and track + rights creation. Building them exposed a scope bug (saves went to the
+  provider id instead of the policy's scope, so every write 409'd).
+- **`make e2e` is self-contained**: own server, temp database and port, seeded, torn down.
+  It no longer touches the operator's data; verified across repeated runs.

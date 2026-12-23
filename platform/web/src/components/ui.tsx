@@ -38,6 +38,8 @@ const STATE_LABELS: Record<string, string> = {
   pending: 'Beklemede',
   unavailable: 'Kullanılamıyor',
   revoked: 'Yetki kaldırıldı',
+  // rights policy status
+  approved: 'Onaylı',
   healthy: 'Sağlıklı',
   suspect: 'Şüpheli',
   missing: 'Bulunamadı',

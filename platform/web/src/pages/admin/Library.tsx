@@ -10,6 +10,7 @@ export function Library() {
   const [editing, setEditing] = useState<AdminTrack | null>(null)
   const [primary, setPrimary] = useState('')
   const [manual, setManual] = useState('')
+  const [creating, setCreating] = useState(false)
 
   useEffect(() => {
     adminApi.tracks().then((r) => setTracks(r.tracks)).catch((e) => setError(e instanceof ApiError ? e.message : 'Kütüphane yüklenemedi.'))
@@ -30,13 +31,33 @@ export function Library() {
 
   if (error && !tracks) return <ErrorBanner message={error} />
   if (!tracks) return <Skeleton lines={4} />
-  if (tracks.length === 0) return <Empty title="Katalog boş." hint="platform seed-fixture ile demo katalog yükleyin." />
 
   return (
     <div className="stack">
-      <h1>Kütüphane</h1>
+      <div className="page-title">
+        <h1>Kütüphane</h1>
+        <span className="spacer" />
+        <button className="primary" onClick={() => setCreating(true)}>
+          Yeni parça
+        </button>
+      </div>
       {error && <ErrorBanner message={error} />}
       {notice && <div className="banner info">{notice}</div>}
+      {creating && (
+        <NewTrackForm
+          onClose={() => setCreating(false)}
+          onCreated={async (title) => {
+            setCreating(false)
+            setNotice(`“${title}” eklendi. Talebe açılması için bir hak kaydı gerekir.`)
+            const r = await adminApi.tracks()
+            setTracks(r.tracks)
+          }}
+          onError={setError}
+        />
+      )}
+      {tracks.length === 0 && (
+        <Empty title="Katalog boş." hint="Yukarıdan yeni parça ekleyin ya da demo kataloğu yükleyin." />
+      )}
       <div className="card">
         <div className="table-wrap"><table className="responsive">
           <thead>
@@ -94,5 +115,125 @@ export function Library() {
         </div>
       )}
     </div>
+  )
+}
+
+// Adding a track was impossible from the panel: the API accepted a new catalogue entry
+// but no screen offered one. A track alone is not requestable — it needs a rights record
+// — so the form says so instead of leaving the operator with a silent dead end.
+function NewTrackForm({
+  onClose,
+  onCreated,
+  onError,
+}: {
+  onClose: () => void
+  onCreated: (title: string) => void
+  onError: (msg: string) => void
+}) {
+  const [form, setForm] = useState({
+    title: '',
+    artist: '',
+    album: '',
+    isrc: '',
+    source_kind: 'fixture',
+    external_id: '',
+    duration_ms: 0,
+  })
+  const [busy, setBusy] = useState(false)
+
+  const ready = form.title.trim() !== '' && form.artist.trim() !== '' && form.external_id.trim() !== ''
+
+  function set(key: keyof typeof form) {
+    return (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
+      setForm((f) => ({ ...f, [key]: e.target.value }))
+  }
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault()
+    if (!ready) return
+    setBusy(true)
+    onError('')
+    try {
+      await adminApi.createTrack({
+        title: form.title.trim(),
+        artist: form.artist.trim(),
+        album: form.album.trim(),
+        isrc: form.isrc.trim(),
+        source_kind: form.source_kind,
+        external_id: form.external_id.trim(),
+        duration_ms: Number(form.duration_ms) || 0,
+      })
+      onCreated(form.title.trim())
+    } catch (err) {
+      onError(err instanceof ApiError ? err.message : 'Parça eklenemedi.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <form className="card stack" onSubmit={submit}>
+      <div className="row-between">
+        <h2 style={{ margin: 0 }}>Yeni parça</h2>
+        <button type="button" className="ghost sm" onClick={onClose}>
+          Kapat
+        </button>
+      </div>
+      <div className="field-grid">
+        <div>
+          <label htmlFor="nt-title">Başlık</label>
+          <input id="nt-title" value={form.title} onChange={set('title')} required />
+        </div>
+        <div>
+          <label htmlFor="nt-artist">Sanatçı</label>
+          <input id="nt-artist" value={form.artist} onChange={set('artist')} required />
+        </div>
+        <div>
+          <label htmlFor="nt-album">Albüm</label>
+          <input id="nt-album" value={form.album} onChange={set('album')} />
+        </div>
+        <div>
+          <label htmlFor="nt-isrc">ISRC</label>
+          <input id="nt-isrc" value={form.isrc} onChange={set('isrc')} placeholder="TR-ABC-26-00001" />
+        </div>
+        <div>
+          <label htmlFor="nt-source">Kaynak türü</label>
+          <select id="nt-source" value={form.source_kind} onChange={set('source_kind')}>
+            <option value="fixture">Fixture (geliştirme)</option>
+            <option value="upload">Yüklenen dosya</option>
+            <option value="licensed_remote">Yetkili uzak kaynak</option>
+          </select>
+        </div>
+        <div>
+          <label htmlFor="nt-external">Kaynak kimliği</label>
+          <input
+            id="nt-external"
+            value={form.external_id}
+            onChange={set('external_id')}
+            placeholder="song:ornek"
+            required
+          />
+        </div>
+        <div>
+          <label htmlFor="nt-duration">Süre (sn)</label>
+          <input
+            id="nt-duration"
+            type="number"
+            min={0}
+            value={Math.round(form.duration_ms / 1000)}
+            onChange={(e) => setForm((f) => ({ ...f, duration_ms: Number(e.target.value) * 1000 }))}
+          />
+        </div>
+      </div>
+      <p className="small faint" style={{ margin: 0 }}>
+        Parça eklendikten sonra Haklar sayfasından bir izin kaydı bağlamadan talep kabul edilmez.
+      </p>
+      <div className="row">
+        <button className="primary" disabled={!ready || busy}>
+          {busy ? <span className="spinner" /> : null}
+          Parçayı ekle
+        </button>
+      </div>
+    </form>
   )
 }

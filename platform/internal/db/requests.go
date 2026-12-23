@@ -113,12 +113,47 @@ func (d *DB) ListRequestsByUser(ctx context.Context, userID domain.UserID, state
 	return out, total, rows.Err()
 }
 
-// ListRequests pages all requests for the admin view.
+// ListRequests pages all requests for the admin view. An empty userID means "every
+// user": ListRequestsByUser always filters on user_id, so delegating with "" produced
+// `WHERE user_id = ”` and returned nothing — the admin list was permanently empty
+// however many requests existed.
 func (d *DB) ListRequests(ctx context.Context, userID domain.UserID, states []domain.RequestState, limit, offset int) ([]domain.Request, int, error) {
 	if userID == "" {
-		return d.ListRequestsByUser(ctx, "", states, limit, offset)
+		return d.listRequestsUnscoped(ctx, states, limit, offset)
 	}
 	return d.ListRequestsByUser(ctx, userID, states, limit, offset)
+}
+
+// listRequestsUnscoped is ListRequestsByUser without the user filter.
+func (d *DB) listRequestsUnscoped(ctx context.Context, states []domain.RequestState, limit, offset int) ([]domain.Request, int, error) {
+	where := ""
+	args := []any{}
+	if len(states) > 0 {
+		where = " WHERE state IN (" + placeholders(len(states)) + ")"
+		for _, s := range states {
+			args = append(args, string(s))
+		}
+	}
+	var total int
+	if err := d.SQL.QueryRowContext(ctx, `SELECT COUNT(*) FROM requests`+where, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	q := `SELECT ` + requestCols + ` FROM requests` + where + ` ORDER BY created_at DESC, id LIMIT ? OFFSET ?`
+	args = append(args, limit, offset)
+	rows, err := d.SQL.QueryContext(ctx, q, args...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+	out := []domain.Request{}
+	for rows.Next() {
+		r, err := scanRequest(rows)
+		if err != nil {
+			return nil, 0, err
+		}
+		out = append(out, r)
+	}
+	return out, total, rows.Err()
 }
 
 // CountActiveRequestsForUser counts requests that still hold interest.

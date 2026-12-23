@@ -117,6 +117,19 @@ func (s *Server) requestSnapshot(r *http.Request, req domain.Request) map[string
 			"grant_endpoint":  "/api/platform/v1/requests/" + string(req.ID) + "/download-grant",
 		}
 	}
+	if !webAvailable && s.RemoteStore != nil {
+		// A Remote Web asset keeps no local bytes, so its object location is the only
+		// place the grant can stream from.
+		if _, err := s.DB.HealthyObjectLocation(ctx, req.AssetID); err == nil {
+			webAvailable = true
+			dto["active_delivery_mode"] = domain.ModeWebRemote
+			// A remote object has no expiry: it lives until the operator removes it.
+			dto["availability"] = map[string]any{
+				"available_until": nil,
+				"grant_endpoint":  "/api/platform/v1/requests/" + string(req.ID) + "/download-grant",
+			}
+		}
+	}
 	if !webAvailable && req.DestinationKind == domain.DestTelegram && req.State == domain.RequestDelivering {
 		dto["active_delivery_mode"] = domain.ModeTelegramNative
 	}

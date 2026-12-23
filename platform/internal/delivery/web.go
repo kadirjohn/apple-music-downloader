@@ -47,7 +47,9 @@ type GrantService struct {
 	DB      *db.DB
 	Staging *ephemeral.Store
 	// Library is the persistent local library root; nil when the feature is off.
-	Library   *ephemeral.Store
+	Library *ephemeral.Store
+	// Objects is the approved object store; nil when Remote Web is not configured.
+	Objects   ObjectStore
 	GrantTTL  time.Duration
 	MaxStream time.Duration
 	Now       func() time.Time
@@ -94,7 +96,9 @@ func (s *GrantService) Issue(ctx context.Context, p Principal, reqID domain.Requ
 		loc, err := db.HealthyLocalLocationAnyTx(ctx, tx, req.AssetID, now)
 		if err != nil {
 			if errors.Is(err, db.ErrNotFound) {
-				return ErrLocationExpired
+				// A Remote Web asset keeps no local copy, so the only place its bytes
+				// can come from is the approved object store.
+				return s.issueRemoteGrant(ctx, tx, req, p, now, &grant)
 			}
 			return err
 		}
@@ -118,6 +122,35 @@ func (s *GrantService) Issue(ctx context.Context, p Principal, reqID domain.Requ
 	return grant, err
 }
 
+// issueRemoteGrant mints a grant against a healthy object-store location. The grant
+// records the object location so Prepare can re-resolve the same object later, and the
+// rights checks above have already run.
+func (s *GrantService) issueRemoteGrant(ctx context.Context, tx *sql.Tx, req domain.Request,
+	p Principal, now time.Time, grant *Grant) error {
+	if s.Objects == nil {
+		return ErrLocationExpired
+	}
+	obj, err := db.HealthyObjectLocationTx(ctx, tx, req.AssetID, now)
+	if err != nil {
+		if errors.Is(err, db.ErrNotFound) {
+			return ErrLocationExpired
+		}
+		return err
+	}
+	token := ids.RandomToken(32)
+	expires := now.Add(s.GrantTTL)
+	if _, err := tx.ExecContext(ctx, `
+		INSERT INTO download_grants (id, user_id, session_id, request_id, asset_id, location_kind,
+		  location_id, token_hash, expires_at, created_at)
+		VALUES (?, ?, ?, ?, ?, 'object', ?, ?, ?, ?)`,
+		ids.New(ids.Grant), req.UserID, p.SessionID, req.ID, req.AssetID,
+		obj.ID, hashToken(token), db.ToMS(expires), db.ToMS(now)); err != nil {
+		return err
+	}
+	*grant = Grant{Token: token, ExpiresAt: expires}
+	return nil
+}
+
 // Serving describes an authorized download ready to stream.
 type Serving struct {
 	File     *partialFile
@@ -125,6 +158,57 @@ type Serving struct {
 	Filename string
 	GrantID  string
 	LeaseID  domain.LeaseID
+	// Remote is set when the bytes live in the approved object store rather than on
+	// this host. Exactly one of File and Remote is populated. remoteOpen reopens the
+	// object for a byte range, because the initial stream was requested whole.
+	remoteOpen func(ctx context.Context, byteRange string) (io.ReadCloser, int64, error)
+	Remote     *remoteSource
+}
+
+// Size is the number of bytes the asset occupies.
+func (s *Serving) Size() int64 {
+	if s.Remote != nil {
+		return s.Remote.size
+	}
+	if s.File == nil {
+		return 0
+	}
+	return s.File.size
+}
+
+// Body returns a reader positioned at the requested byte range. A local file is read
+// from the open handle; a remote object is reopened at the store for that range. An
+// empty byteRange means the whole object.
+func (s *Serving) Body(ctx context.Context, byteRange string) (io.Reader, error) {
+	if s.Remote == nil {
+		if s.File == nil {
+			return nil, errors.New("delivery: nothing to serve")
+		}
+		return s.File.f, nil
+	}
+	if byteRange == "" {
+		// The already-open stream was requested for the whole object.
+		return s.Remote.body, nil
+	}
+	if s.remoteOpen == nil {
+		return nil, errors.New("delivery: remote source has no store")
+	}
+	body, _, err := s.remoteOpen(ctx, byteRange)
+	return body, err
+}
+
+// remoteSource is an open object-store stream for a remote delivery.
+type remoteSource struct {
+	body   io.ReadCloser
+	size   int64
+	closed bool
+}
+
+// ObjectStore is the subset of the S3 client the delivery gateway needs.
+type ObjectStore interface {
+	// Open streams an object, optionally for one byte range ("bytes=a-b").
+	// It reports the total object size.
+	Open(ctx context.Context, key string, byteRange string) (io.ReadCloser, int64, error)
 }
 
 // partialFile is an open staged file plus the metadata needed for Range handling.
@@ -189,6 +273,11 @@ func (s *GrantService) Prepare(ctx context.Context, token, sessionID string) (*S
 			(policyExpires.Valid && !now.Before(db.MS(policyExpires.Int64))) {
 			return ErrRightsRevoked
 		}
+		// A remote object has no local file: stream it from the object store through the
+		// same lease and rights bookkeeping. Nothing is retained on this host.
+		if locKind == "object" {
+			return s.prepareRemote(ctx, tx, grantID, locID, assetID, reqID, now, &out)
+		}
 		if locKind != string(domain.StorageEphemeral) && locKind != string(domain.StorageLibrary) {
 			return ErrLocationExpired
 		}
@@ -249,6 +338,55 @@ func (s *GrantService) Prepare(ctx context.Context, token, sessionID string) (*S
 		return nil, err
 	}
 	return out, nil
+}
+
+// prepareRemote resolves an object location and opens it for streaming. The object is
+// fetched with a plain GET and ranges are requested from the store on demand, so a
+// seek does not pull the whole file through this process.
+func (s *GrantService) prepareRemote(ctx context.Context, tx *sql.Tx, grantID, locID, assetID, reqID string,
+	now time.Time, out **Serving) error {
+	if s.Objects == nil {
+		return ErrLocationExpired
+	}
+	var key, availability string
+	var bytes int64
+	if err := tx.QueryRowContext(ctx, `
+		SELECT object_key, health_state, bytes FROM object_locations WHERE id = ?`, locID).
+		Scan(&key, &availability, &bytes); err != nil {
+		return ErrLocationExpired
+	}
+	if availability != "healthy" && availability != "unknown" {
+		return ErrLocationExpired
+	}
+	body, size, err := s.Objects.Open(ctx, key, "")
+	if err != nil {
+		return ErrLocationExpired
+	}
+	asset, err := db.AssetByIDTx(ctx, tx, domain.AssetID(assetID))
+	if err != nil {
+		body.Close()
+		return err
+	}
+	if size <= 0 {
+		size = bytes
+	}
+	leaseID := domain.LeaseID(ids.New(ids.Lease))
+	if _, err := tx.ExecContext(ctx, `
+		INSERT INTO download_leases (id, grant_id, local_location_id, active_until, transfer_started_at)
+		VALUES (?, ?, NULL, ?, ?)`,
+		leaseID, grantID, db.ToMS(now.Add(s.MaxStream)), db.ToMS(now)); err != nil {
+		body.Close()
+		return err
+	}
+	*out = &Serving{
+		Asset: asset, GrantID: grantID, LeaseID: leaseID,
+		Remote: &remoteSource{body: body, size: size},
+		remoteOpen: func(ctx context.Context, byteRange string) (io.ReadCloser, int64, error) {
+			return s.Objects.Open(ctx, key, byteRange)
+		},
+	}
+	(*out).Filename = SafeFilename(asset, domain.RequestID(reqID))
+	return nil
 }
 
 // Finish closes the transfer lease, recording completion so the janitor can clean up.
@@ -314,6 +452,12 @@ func extFor(container string) string {
 // body, which browsers do not need for audio.
 func (s *GrantService) ServeHTTP(w http.ResponseWriter, r *http.Request, serving *Serving) {
 	defer serving.File.Close()
+	defer func() {
+		if serving.Remote != nil && !serving.Remote.closed {
+			serving.Remote.closed = true
+			serving.Remote.body.Close()
+		}
+	}()
 	h := w.Header()
 	h.Set("Cache-Control", "private, no-store")
 	h.Set("X-Content-Type-Options", "nosniff")
@@ -321,7 +465,7 @@ func (s *GrantService) ServeHTTP(w http.ResponseWriter, r *http.Request, serving
 	h.Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": serving.Filename}))
 	h.Set("Accept-Ranges", "bytes")
 
-	size := serving.File.size
+	size := serving.Size()
 	sent := int64(0)
 	completed := false
 	defer func() { s.Finish(r.Context(), serving.LeaseID, completed, sent) }()
@@ -334,7 +478,11 @@ func (s *GrantService) ServeHTTP(w http.ResponseWriter, r *http.Request, serving
 			completed = true
 			return
 		}
-		n, err := io.Copy(w, serving.File.f)
+		body, err := serving.Body(r.Context(), "")
+		if err != nil {
+			return
+		}
+		n, err := io.Copy(w, body)
 		sent = n
 		completed = err == nil && n == size
 		return
@@ -346,14 +494,27 @@ func (s *GrantService) ServeHTTP(w http.ResponseWriter, r *http.Request, serving
 		w.WriteHeader(http.StatusRequestedRangeNotSatisfiable)
 		return
 	}
-	if _, err := serving.File.f.Seek(start, io.SeekStart); err != nil {
-		w.WriteHeader(http.StatusInternalServerError)
-		return
+	// A remote object is ranged at the store rather than seeked locally; a local file
+	// is seeked in place. Both then copy exactly `length` bytes.
+	var reader io.Reader
+	if serving.Remote != nil {
+		body, err := serving.Body(r.Context(), fmt.Sprintf("bytes=%d-%d", start, start+length-1))
+		if err != nil {
+			w.WriteHeader(http.StatusBadGateway)
+			return
+		}
+		reader = body
+	} else {
+		if _, err := serving.File.f.Seek(start, io.SeekStart); err != nil {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		reader = serving.File.f
 	}
 	h.Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", start, start+length-1, size))
 	h.Set("Content-Length", strconv.FormatInt(length, 10))
 	w.WriteHeader(http.StatusPartialContent)
-	n, err := io.CopyN(w, serving.File.f, length)
+	n, err := io.CopyN(w, reader, length)
 	sent = n
 	completed = err == nil && n == length
 }

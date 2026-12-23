@@ -46,10 +46,38 @@ web-typecheck: ## TypeScript typecheck
 web-test: ## Vitest component tests
 	cd $(WEB) && npm run test -- --run
 
-e2e: ## Playwright end-to-end tests (needs a running server with a fresh DB)
-	@echo "note: the suite creates real requests against the real database. The default"
-	@echo "daily quota is 20 per user, so run it on a clean DB or the run will hit 429."
-	cd $(WEB) && npx playwright test
+e2e: build web-build ## Playwright end-to-end tests against a throwaway instance
+	@# The suite creates real requests, grants and library files. It must never touch the
+	@# operator's database: a run would consume the per-user quota, fill the active-request
+	@# cap and leave test rows in the history. This target starts its own server on a
+	@# temporary database, a free port and a temp staging/library root, then removes it.
+	@set -e; \
+	RUN=$$(mktemp -d "$${TMPDIR:-/tmp}/amdl-e2e.XXXXXX"); \
+	PORT=$$(python3 -c 'import socket;s=socket.socket();s.bind(("127.0.0.1",0));print(s.getsockname()[1]);s.close()'); \
+	echo "e2e: isolated instance on 127.0.0.1:$$PORT (data: $$RUN)"; \
+	head -c 32 /dev/urandom | base64 > "$$RUN/master.key"; \
+	PLATFORM_ENV=development PLATFORM_LISTEN=127.0.0.1:$$PORT \
+	PLATFORM_PUBLIC_URL=http://127.0.0.1:$$PORT \
+	PLATFORM_DB_PATH="$$RUN/platform.db" PLATFORM_TMP_DIR="$$RUN/staging" \
+	PLATFORM_LIBRARY_ENABLED=true PLATFORM_LIBRARY_ROOT="$$RUN/library" \
+	PLATFORM_MASTER_KEY_FILE="$$RUN/master.key" \
+	PLATFORM_FIXTURE_PROVIDER_ENABLED=true PLATFORM_DEFAULT_PRESET=download_only \
+	PLATFORM_BOOTSTRAP_OWNER_USER=owner PLATFORM_BOOTSTRAP_OWNER_PASSWORD=owner-password-123 \
+	PLATFORM_DEFAULT_USER_DAILY_LIMIT=500 \
+	PLATFORM_WEB_DIR=$$(pwd)/$(WEB)/dist \
+	$(BIN) > "$$RUN/server.log" 2>&1 & \
+	SRV=$$!; \
+	trap 'kill $$SRV 2>/dev/null || true; wait $$SRV 2>/dev/null || true; rm -rf "$$RUN"' EXIT INT TERM; \
+	for i in $$(seq 1 60); do \
+	  if curl -fsS "http://127.0.0.1:$$PORT/healthz" >/dev/null 2>&1; then break; fi; \
+	  if ! kill -0 $$SRV 2>/dev/null; then echo "server exited early:"; cat "$$RUN/server.log"; exit 1; fi; \
+	  sleep 0.5; \
+	done; \
+	curl -fsS "http://127.0.0.1:$$PORT/healthz" >/dev/null || { echo "server never became healthy:"; cat "$$RUN/server.log"; exit 1; }; \
+	echo "e2e: seeding the isolated catalogue"; \
+	PLATFORM_ENV=development PLATFORM_DB_PATH="$$RUN/platform.db" \
+	$(BIN) seed-fixture >/dev/null || { echo "seed failed"; exit 1; }; \
+	cd $(WEB) && BASE_URL="http://127.0.0.1:$$PORT" E2E_PASS=owner-password-123 npx playwright test
 
 compose-config: ## Validate the Compose file
 	docker compose -f deploy/compose.yml config --quiet

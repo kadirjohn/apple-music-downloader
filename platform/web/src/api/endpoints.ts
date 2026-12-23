@@ -90,6 +90,15 @@ export const adminApi = {
   rights: () => api.get<{ policies: RightsPolicy[]; total: number }>('/admin/rights/policies'),
   revokePolicy: (id: string) => api.post(`/admin/rights/policies/${id}/revoke`),
   tracks: () => api.get<{ tracks: AdminTrack[]; total: number }>('/admin/tracks'),
+  createTrack: (body: {
+    title: string
+    artist: string
+    album?: string
+    isrc?: string
+    source_kind: string
+    external_id: string
+    duration_ms?: number
+  }) => api.post<{ track_id: string }>('/admin/tracks', body),
   setTags: (id: string, primary: string, manual: string[]) => api.put(`/admin/tracks/${id}/tags`, { primary, manual }),
   deliveries: () => api.get<{ deliveries: AdminDelivery[]; total: number; uncertain_operations: number }>('/admin/deliveries'),
   amdl: () => api.get<{ enabled: boolean; reachable?: boolean; status?: Record<string, unknown> }>('/admin/amdl/status'),
@@ -397,6 +406,8 @@ export interface RightsPolicy {
   allowed_web: boolean
   allowed_telegram: boolean
   allow_local_library_retention: boolean
+  allow_remote_retention: boolean
+  expires_at?: string | null
 }
 
 export interface AdminTrack {

@@ -28,6 +28,7 @@ import (
 	"github.com/kadirjohn/amdl-platform/internal/rbac"
 	"github.com/kadirjohn/amdl-platform/internal/requests"
 	"github.com/kadirjohn/amdl-platform/internal/storage/ephemeral"
+	"github.com/kadirjohn/amdl-platform/internal/storage/objectstore"
 	"github.com/kadirjohn/amdl-platform/internal/workers"
 )
 
@@ -48,10 +49,12 @@ type Env struct {
 	Reqs    *requests.Service
 	Acq     *workers.AcquisitionWorker
 	Ephem   *workers.EphemeralPublisher
-	Wake    chan struct{}
-	Now     func() time.Time
-	Start   time.Time
-	Logger  *slog.Logger
+	// Remote is the object store when UseRemoteStore has wired one.
+	Remote *objectstore.Store
+	Wake   chan struct{}
+	Now    func() time.Time
+	Start  time.Time
+	Logger *slog.Logger
 
 	clock func() time.Time
 }
@@ -160,6 +163,9 @@ func setPreset(t *testing.T, d *db.DB, preset domain.Preset, library bool) {
 	case domain.PresetLocalLibrary:
 		sp.Capabilities = []domain.DeliveryMode{domain.ModeLocalLibrary, domain.ModeLocalEphemeral}
 		sp.LibraryEnabled = true
+	case domain.PresetRemoteWebHybrid:
+		sp.Capabilities = []domain.DeliveryMode{domain.ModeWebRemote, domain.ModeTelegramNative}
+		sp.AllowFallback = true
 	}
 	if _, err := d.SetStoragePolicy(context.Background(), sp, 0); err != nil {
 		t.Fatalf("set storage policy: %v", err)
@@ -211,8 +217,9 @@ func (e *Env) AddTrack(title, artist, externalID string, profile domain.ProfileI
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO rights_policies
-			(id, scope_key, version, status, allowed_web, allowed_telegram, allow_local_library_retention, created_at)
-			VALUES (?, ?, 1, 'approved', 1, 1, 1, 0)`, policyID, "test:"+externalID); err != nil {
+			(id, scope_key, version, status, allowed_web, allowed_telegram,
+			 allow_local_library_retention, allow_remote_retention, created_at)
+			VALUES (?, ?, 1, 'approved', 1, 1, 1, 1, 0)`, policyID, "test:"+externalID); err != nil {
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO track_rights (track_id, policy_id, approved_source_mapping_id, updated_at)
@@ -458,4 +465,25 @@ func (e *Env) UseLibraryPublisher(t *testing.T, lib workers.Publisher) {
 		}
 		e.Grants.Library = store
 	}
+}
+
+// UseRemoteStore wires the Remote Web capability end to end against a fake object
+// store: the acquisition worker publishes into it and the grant service streams from
+// it. Without this the capability can publish bytes and never deliver them, which is
+// exactly the state the platform shipped in.
+func (e *Env) UseRemoteStore(t *testing.T, srvURL string) *objectstore.Store {
+	t.Helper()
+	store, err := objectstore.New(objectstore.Config{
+		Endpoint: srvURL, Bucket: "test-bucket", Region: "auto",
+		AccessKey: "test-key", SecretKey: "test-secret",
+	})
+	if err != nil {
+		t.Fatalf("object store: %v", err)
+	}
+	remote := &workers.RemotePublisher{DB: e.DB, Staging: e.Staging, Store: store,
+		BackendID: "s3_primary", BucketRef: "test-bucket", Now: e.Now}
+	e.Acq.Publishers = []workers.Publisher{e.Ephem, remote}
+	e.Grants.Objects = store
+	e.Remote = store
+	return store
 }

@@ -1,17 +1,23 @@
 import { useEffect, useState } from 'react'
 import { ApiError } from '../../api/client'
-import { adminApi, type RightsPolicy } from '../../api/endpoints'
-import { Empty, ErrorBanner, Skeleton } from '../../components/ui'
+import { adminApi, type AdminTrack, type RightsPolicy } from '../../api/endpoints'
+import { Empty, ErrorBanner, Skeleton, stateLabel } from '../../components/ui'
 
 export function Rights() {
   const [policies, setPolicies] = useState<RightsPolicy[] | null>(null)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  const [creating, setCreating] = useState(false)
+  const [tracks, setTracks] = useState<AdminTrack[]>([])
 
   const load = () => adminApi.rights().then((r) => setPolicies(r.policies)).catch((e) => setError(e instanceof ApiError ? e.message : 'Haklar yüklenemedi.'))
 
   useEffect(() => {
     load()
+    adminApi
+      .tracks()
+      .then((r) => setTracks(r.tracks))
+      .catch(() => setTracks([]))
   }, [])
 
   async function revoke(id: string) {
@@ -26,13 +32,31 @@ export function Rights() {
 
   if (error && !policies) return <ErrorBanner message={error} />
   if (!policies) return <Skeleton lines={4} />
-  if (policies.length === 0) return <Empty title="Hak politikası yok." />
 
   return (
     <div className="stack">
-      <h1>Haklar</h1>
+      <div className="page-title">
+        <h1>Haklar</h1>
+        <span className="spacer" />
+        <button className="primary" onClick={() => setCreating(true)}>
+          Yeni izin kaydı
+        </button>
+      </div>
       {error && <ErrorBanner message={error} />}
       {notice && <div className="banner info">{notice}</div>}
+      {creating && (
+        <NewPolicyForm
+          tracks={tracks}
+          onClose={() => setCreating(false)}
+          onCreated={(scope) => {
+            setCreating(false)
+            setNotice(`“${scope}” için izin kaydı oluşturuldu.`)
+            load()
+          }}
+          onError={setError}
+        />
+      )}
+      {policies.length === 0 && <Empty title="Hak politikası yok." hint="Yukarıdan bir izin kaydı oluşturun." />}
       <div className="card">
         <div className="table-wrap"><table className="responsive">
           <thead>
@@ -50,13 +74,16 @@ export function Rights() {
                 <td className="mono small">{p.scope_key}</td>
                 <td className="mono">v{p.version}</td>
                 <td>
-                  <span className={`badge ${p.status === 'approved' ? 'ok' : p.status === 'revoked' ? 'err' : 'warn'}`}>{p.status}</span>
+                  <span className={`badge ${p.status === 'approved' ? 'ok' : p.status === 'revoked' ? 'err' : 'warn'}`}>
+                    {stateLabel(p.status)}
+                  </span>
                 </td>
                 <td className="small muted">
                   {[
                     p.allowed_web ? 'web' : null,
                     p.allowed_telegram ? 'telegram' : null,
                     p.allow_local_library_retention ? 'kütüphane' : null,
+                    p.allow_remote_retention ? 'uzak depo' : null,
                   ]
                     .filter(Boolean)
                     .join(' · ') || '—'}
@@ -74,5 +101,136 @@ export function Rights() {
         </table></div>
       </div>
     </div>
+  )
+}
+
+// An operator could revoke rights but never grant them: the create endpoint existed with
+// no screen behind it, so a rights record could only appear through seeding. Without one
+// a track is silently unrequestable.
+function NewPolicyForm({
+  tracks,
+  onClose,
+  onCreated,
+  onError,
+}: {
+  tracks: AdminTrack[]
+  onClose: () => void
+  onCreated: (scope: string) => void
+  onError: (msg: string) => void
+}) {
+  const [form, setForm] = useState({
+    scope_key: '',
+    source_authorization_ref: '',
+    distribution_authorization_ref: '',
+    track_id: '',
+  })
+  const [perms, setPerms] = useState({
+    allowed_web: true,
+    allowed_telegram: false,
+    allow_local_library_retention: false,
+    allow_remote_retention: false,
+  })
+  const [busy, setBusy] = useState(false)
+
+  const ready = form.scope_key.trim() !== '' && form.distribution_authorization_ref.trim() !== ''
+
+  function set(key: keyof typeof form) {
+    return (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
+      setForm((f) => ({ ...f, [key]: e.target.value }))
+  }
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault()
+    if (!ready) return
+    setBusy(true)
+    onError('')
+    try {
+      await adminApi.createPolicy({
+        scope_key: form.scope_key.trim(),
+        source_authorization_ref: form.source_authorization_ref.trim(),
+        distribution_authorization_ref: form.distribution_authorization_ref.trim(),
+        ...perms,
+        ...(form.track_id ? { track_id: form.track_id } : {}),
+      })
+      onCreated(form.scope_key.trim())
+    } catch (err) {
+      onError(err instanceof ApiError ? err.message : 'İzin kaydı oluşturulamadı.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const toggle = (key: keyof typeof perms, label: string, hint: string) => (
+    <label className="check-row" htmlFor={`rp-${key}`}>
+      <input
+        id={`rp-${key}`}
+        type="checkbox"
+        checked={perms[key]}
+        onChange={(e) => setPerms((p) => ({ ...p, [key]: e.target.checked }))}
+      />
+      <span>
+        <strong>{label}</strong>
+        <span className="small faint" style={{ display: 'block' }}>
+          {hint}
+        </span>
+      </span>
+    </label>
+  )
+
+  return (
+    <form className="card stack" onSubmit={submit}>
+      <div className="row-between">
+        <h2 style={{ margin: 0 }}>Yeni izin kaydı</h2>
+        <button type="button" className="ghost sm" onClick={onClose}>
+          Kapat
+        </button>
+      </div>
+      <div className="field-grid">
+        <div>
+          <label htmlFor="rp-scope">Kapsam anahtarı</label>
+          <input id="rp-scope" value={form.scope_key} onChange={set('scope_key')} placeholder="label:ornek-kayit" required />
+        </div>
+        <div>
+          <label htmlFor="rp-track">Parça (isteğe bağlı)</label>
+          <select id="rp-track" value={form.track_id} onChange={set('track_id')}>
+            <option value="">— tüm katalog —</option>
+            {tracks.map((t) => (
+              <option key={t.track_id} value={t.track_id}>
+                {t.title} · {t.artist}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label htmlFor="rp-src">Kaynak yetki referansı</label>
+          <input id="rp-src" value={form.source_authorization_ref} onChange={set('source_authorization_ref')} />
+        </div>
+        <div>
+          <label htmlFor="rp-dist">Dağıtım yetki referansı</label>
+          <input
+            id="rp-dist"
+            value={form.distribution_authorization_ref}
+            onChange={set('distribution_authorization_ref')}
+            placeholder="Sözleşme veya lisans numarası"
+            required
+          />
+        </div>
+      </div>
+
+      <div className="stack-sm">
+        {toggle('allowed_web', 'Web indirmesi', 'Kullanıcı dosyayı tarayıcıdan indirebilir.')}
+        {toggle('allowed_telegram', 'Telegram teslimi', 'Dosya kullanıcının bağlı sohbetine gönderilebilir.')}
+        {toggle('allow_local_library_retention', 'Yerel kütüphane', 'Dosya sunucudaki kalıcı kütüphanede tutulabilir.')}
+        {toggle('allow_remote_retention', 'Uzak depo', 'Dosya yetkili nesne deposunda tutulabilir (Remote Web).')}
+      </div>
+
+      <div className="row">
+        <button className="primary" disabled={!ready || busy}>
+          {busy ? <span className="spinner" /> : null}
+          İzin kaydını oluştur
+        </button>
+        <span className="small faint">Dağıtım yetkisi olmadan kayıt oluşturulamaz.</span>
+      </div>
+    </form>
   )
 }

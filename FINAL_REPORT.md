@@ -499,3 +499,83 @@ Several of these were only visible by **looking at a screenshot** of a populated
 390px. The earlier automated pass measured what was easy to measure. The lesson applied
 here: assert the property the user depends on (the title is readable), not a proxy
 adjacent to it (the page does not scroll sideways).
+
+## 13. Fourth pass — Remote Web delivery, admin operations, test isolation
+
+### 1. Remote Web now delivers end to end
+
+The capability could publish bytes and never hand them to a user: `GrantService` opened
+every location through a local root, and the request snapshot only queried local storage,
+so a `web_remote` asset reported no availability and could not be downloaded at all.
+
+Now:
+- `GrantService` streams from the approved object store. A grant records `location_kind =
+  'object'`; `Prepare` re-checks rights and object health on every use, inserts the same
+  transfer lease, and the object is ranged **at the store** — a player seeking does not
+  refetch the whole file.
+- The snapshot reports `web_remote` with a working `grant_endpoint` when a healthy object
+  location exists.
+- `app.go` wires the object store into the grant service only when Remote Web is
+  configured; without it the grant fails closed rather than panicking.
+
+Evidence, against a fake path-style S3 that now answers real `Range` requests:
+
+```text
+TestRemoteWebDeliversByteIdenticalFile   publish → request → grant → download, SHA-256 identical, RIFF payload
+TestRemoteWebHonoursRangeAtTheStore      206, exactly 100 bytes, bytes 100–199 of the stored object
+TestRemoteWebWithoutStoreFailsClosed     no store ⇒ no grant, no panic
+```
+
+Reverting the remote prepare made the first fail with `asset is no longer available`;
+sending an empty range instead of the requested one made the second fail with "the store
+never served a ranged GET". Both mutations were checked and reverted.
+
+### 2. Admin Requests list showed nothing
+
+`ListRequests` delegated an empty user id to `ListRequestsByUser`, which always filters,
+producing `WHERE user_id = ''`. 10 requests existed; the panel showed **total=0**. Now an
+empty id means "every user", and a real id still filters. The Go test reproduces the
+exact symptom, and the E2E test fails when the bug is reintroduced.
+
+### 3. Missing admin operations completed
+
+The API supported all three; no screen called them.
+
+- **Provider limits** — cooldown mode (fixed/adaptive) and daily quota are editable, along
+  with interval, transient waits and concurrency. Saving sends the version it read, so a
+  concurrent change is rejected rather than silently overwritten. *A real defect surfaced
+  here:* the save targeted `provider_id` (`fixture`) while the displayed policy lives
+  under scope `default`, so every save returned 409. The editor now targets
+  `policy.scope_id`.
+- **User quotas** — daily, active and batch caps editable per account, verified to survive
+  a reload.
+- **New track and rights record** — both creatable from the panel. The track form states
+  that a rights record is still required, instead of leaving a silent dead end. The rights
+  form exposes all four permissions including remote retention, which the table had also
+  been omitting. The status badge stopped leaking the raw `approved` enum.
+
+### 4. Tests run on isolated databases
+
+`make e2e` previously ran against whatever server was up — the operator's database. A run
+consumed the per-user quota, filled the active-request cap, left test rows in the history,
+and a fresh database failed six tests because the suite depended on pre-existing data.
+
+It now builds the binary, starts its own server on a free port with a temporary
+database, staging, library and master key, seeds the fixture catalogue, runs Playwright
+against it, and removes everything on exit. Verified across repeated runs: the live
+database stayed at exactly 10 requests.
+
+### Verification
+
+```text
+gofmt -l internal/ cmd/            clean
+go vet ./...                       OK
+go test -race ./...                OK — 22 packages
+npx tsc --noEmit                   OK
+npx vitest run                     OK — 11 tests
+make e2e                           OK — 22 passed, isolated instance
+```
+
+Still credential-gated and unchanged (§6): a real Telegram chat and a real S3/R2 bucket.
+Remote Web is now proven against a spec-faithful fake; a real bucket exercises the same
+code path over the wire.

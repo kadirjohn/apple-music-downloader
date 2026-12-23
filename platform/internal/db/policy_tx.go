@@ -66,6 +66,12 @@ func HealthyTelegramLocationTx(ctx context.Context, tx DBTX, assetID domain.Asse
 		WHERE asset_id = ? AND health_state = 'healthy' ORDER BY last_verified_at DESC LIMIT 1`, assetID))
 }
 
+// HealthyObjectLocation finds a healthy remote object outside a transaction, for
+// read-only projections such as the request snapshot.
+func (d *DB) HealthyObjectLocation(ctx context.Context, assetID domain.AssetID) (ObjectLocation, error) {
+	return HealthyObjectLocationTx(ctx, d.SQL, assetID, time.Time{})
+}
+
 // HealthyObjectLocationTx finds a healthy remote object inside a transaction.
 func HealthyObjectLocationTx(ctx context.Context, tx DBTX, assetID domain.AssetID, _ time.Time) (ObjectLocation, error) {
 	return scanObjectLocation(tx.QueryRowContext(ctx, `SELECT `+objectLocationCols+` FROM object_locations

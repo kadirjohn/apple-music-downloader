@@ -176,7 +176,10 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	ephem := &workers.EphemeralPublisher{DB: d, Staging: staging, TTL: cfg.EphemeralReadyTTL, RootRef: "staging"}
 	ephem.Now = utcNow
 	publishers := []workers.Publisher{ephem}
-	var libraryStore *ephemeral.Store
+	var (
+		libraryStore *ephemeral.Store
+		objectStore  delivery.ObjectStore
+	)
 	if cfg.LibraryEnabled {
 		lib, err := workers.NewLibraryPublisher(d, cfg.LibraryRoot, cfg.LibraryMaxBytes, cfg.MaxStagingFileBytes)
 		if err != nil {
@@ -210,6 +213,9 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		remote := &workers.RemotePublisher{DB: d, Staging: staging, Store: osStore,
 			BackendID: "s3_primary", BucketRef: cfg.RemoteStoreBucket, Now: utcNow}
 		publishers = append(publishers, remote)
+		// Grants stream remote objects straight from the store; without this the
+		// Remote Web capability could publish bytes and never deliver them.
+		objectStore = osStore
 	}
 
 	// Native first-publish: uploads verified bytes and records the file_id that later
@@ -241,7 +247,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	}
 
 	grantSvc := &delivery.GrantService{DB: d, Staging: staging, Library: libraryStore,
-		GrantTTL: cfg.DownloadGrantTTL, MaxStream: cfg.StreamMaxDuration, Now: utcNow}
+		Objects: objectStore, GrantTTL: cfg.DownloadGrantTTL, MaxStream: cfg.StreamMaxDuration, Now: utcNow}
 
 	fallbackSvc := &delivery.FallbackService{DB: d, Now: utcNow, Events: eventStore,
 		// A failed native delivery must be able to produce a web copy from the

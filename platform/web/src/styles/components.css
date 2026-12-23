@@ -226,6 +226,16 @@ input.compact {
 .inline-label {
   margin-bottom: 0;
 }
+/* Editor forms: two columns on desktop, one on a phone, never wider than the card. */
+.field-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: var(--s-3);
+}
+.field-grid input,
+.field-grid select {
+  width: 100%;
+}
 textarea {
   height: auto;
   min-height: 88px;
@@ -1051,4 +1061,17 @@ td .row {
   clip: rect(0 0 0 0);
   white-space: nowrap;
   border: 0;
+}
+
+/* A checkbox with an explanatory line, used by the rights form. */
+.check-row {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s-2);
+  margin-bottom: 0;
+  font-weight: 400;
+  color: var(--text);
+}
+.check-row input {
+  margin-top: 3px;
 }

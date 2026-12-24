@@ -332,6 +332,36 @@ func scanPolicy(row interface{ Scan(...any) error }) (domain.RightsPolicy, error
 }
 
 // CreateRightsPolicy inserts a new policy version.
+// ReviseRightsPolicy inserts a new policy version and makes it the governing one.
+//
+// Rights are versioned for history, but consumers — guest visibility, member eligibility,
+// delivery — reach a policy through `track_rights.policy_id`, not through the highest
+// version number. Inserting a revision without repointing those rows meant an edited
+// policy changed nothing: the screen said "saved" and the catalog served the old answer.
+// Both statements run in one transaction so no track is ever left pointing at the old
+// version after a successful save.
+func (d *DB) ReviseRightsPolicy(ctx context.Context, priorID domain.RightsPolicyID, next domain.RightsPolicy) error {
+	return d.Tx(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, `
+			INSERT INTO rights_policies (id, scope_key, version, status, source_authorization_ref,
+			 distribution_authorization_ref, allowed_web, allowed_telegram, allow_remote_retention,
+			 allow_local_library_retention, allow_guest_download, notes, expires_at, reviewed_by,
+			 reviewed_at, created_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?)`,
+			next.ID, next.ScopeKey, next.Version, next.Status, next.SourceAuthorizationRef,
+			next.DistributionAuthorizationRef, boolInt(next.AllowedWeb), boolInt(next.AllowedTelegram),
+			boolInt(next.AllowRemoteRetention), boolInt(next.AllowLocalLibraryRetention),
+			boolInt(next.AllowGuestDownload),
+			NullMS(next.ExpiresAt), next.ReviewedBy, NullMS(next.ReviewedAt), NowMS(),
+		); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx,
+			`UPDATE track_rights SET policy_id = ? WHERE policy_id = ?`, next.ID, priorID)
+		return err
+	})
+}
+
 func (d *DB) CreateRightsPolicy(ctx context.Context, p domain.RightsPolicy) error {
 	_, err := d.SQL.ExecContext(ctx, `
 		INSERT INTO rights_policies (id, scope_key, version, status, source_authorization_ref,
@@ -367,7 +397,12 @@ func (d *DB) SetPolicyStatus(ctx context.Context, tx DBTX, id domain.RightsPolic
 	return err
 }
 
-// ListRightsPolicies pages policy versions.
+// ListRightsPolicies pages rights policies.
+//
+// This lists the rows themselves rather than "the newest version per scope": the live
+// policy for a track is whichever one `track_rights.policy_id` points at, not the highest
+// version number, so filtering by MAX(version) would hide the row that actually decides an
+// answer and show an orphan that nothing references.
 func (d *DB) ListRightsPolicies(ctx context.Context, limit, offset int) ([]domain.RightsPolicy, int, error) {
 	var total int
 	if err := d.SQL.QueryRowContext(ctx, `SELECT COUNT(*) FROM rights_policies`).Scan(&total); err != nil {

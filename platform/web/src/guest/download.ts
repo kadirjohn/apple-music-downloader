@@ -56,6 +56,31 @@ export async function downloadToDevice(
     }
   }
 
+  // A file this browser will not keep should not be held in memory either. Fetching it
+  // into a Blob and then handing the Blob to the download manager meant a large track was
+  // streamed twice and occupied a second copy in RAM for no benefit. In that case the
+  // browser is pointed at the download URL and streams it straight to disk.
+  //
+  // Only when there is nothing to store: a file that *is* kept still needs one read, so it
+  // stays a single GET producing a single Blob.
+  if (storageReason || !opts.keepInBrowser) {
+    const direct = await guestApi.downloadDirect(req.request_id, opts.onProgress, opts.signal)
+    switch (direct.kind) {
+      case 'started':
+        return {
+          kind: 'downloaded_not_saved',
+          reason: storageReason?.problem ?? 'unavailable',
+          message: storageReason?.message ?? 'Dosya cihazınıza indirildi.',
+        }
+      case 'too_large':
+        // The browser refused a direct download (very large file or a blocked gesture):
+        // fall back to the buffered path below, which still delivers the bytes.
+        break
+      case 'error':
+        return { kind: 'error', code: direct.code, message: guestMessage(direct.code) }
+    }
+  }
+
   let blob: Blob
   let filename: string
   try {

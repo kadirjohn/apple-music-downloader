@@ -25,6 +25,9 @@ export function PublicHome() {
   const [savedKeys, setSavedKeys] = useState<Set<string>>(new Set())
   const inputRef = useRef<HTMLInputElement>(null)
   const abortRef = useRef<AbortController | null>(null)
+  // One idempotency key per download attempt, keyed by what the visitor chose. It is
+  // cleared only when the attempt reaches a terminal state, so a double click reuses it.
+  const intentRef = useRef<Map<string, string>>(new Map())
 
   const queue = useGuestQueue(!accessDenied)
 
@@ -55,7 +58,11 @@ export function PublicHome() {
   }, [keepInBrowser])
 
   const isLink = /^https?:\/\//i.test(query.trim())
-  const hasQuery = Boolean(params.get('q'))
+  // "Has this visitor searched yet", tracked in state rather than inferred from the URL.
+  // The URL is deliberately cleared after a legacy `?q=` link is honoured, so reading it
+  // here would flip the page back to its start state the moment a search ran.
+  const [searched, setSearched] = useState(false)
+  const hasQuery = searched
 
   const runSearch = useCallback(
     async (raw: string) => {
@@ -64,6 +71,7 @@ export function PublicHome() {
       abortRef.current?.abort()
       const controller = new AbortController()
       abortRef.current = controller
+      setSearched(true)
       setSearching(true)
       setSearchError('')
       setNotice(null)
@@ -99,14 +107,24 @@ export function PublicHome() {
     [],
   )
 
-  // The URL is the source of truth for a shared search, but it is the only place the
-  // query is persisted: nothing about a visitor's search is written to storage.
+  // A legacy `?q=` link still works, but it is read once and then removed from the
+  // address bar. A visitor who pastes an Apple Music URL was otherwise leaving that URL —
+  // which can name an artist's private list — in browser history and in any synced
+  // profile, purely by pressing Enter. The query now lives in component state, and is
+  // sent only in the request body.
   useEffect(() => {
     const q = params.get('q')
-    if (q) void runSearch(q)
-    return () => abortRef.current?.abort()
+    if (!q) return
+    void runSearch(q)
+    // Clearing the URL re-runs this effect with no `q`. The search it already started must
+    // survive that: aborting here would cancel the very request the link asked for.
+    setParams({}, { replace: true })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [params])
+
+  // Abort an in-flight search when the page unmounts, independent of the URL handling
+  // above, so clearing the address bar cannot cancel a request.
+  useEffect(() => () => abortRef.current?.abort(), [])
 
   // The gate can close under an open tab. The queue reports the stable code, so this
   // branches on `guest_disabled` rather than on the wording of a message.
@@ -134,11 +152,9 @@ export function PublicHome() {
     e.preventDefault()
     const q = query.trim()
     if (!q) return
-    if (params.get('q') === q) {
-      void runSearch(q)
-      return
-    }
-    setParams({ q })
+    // Never written to the URL: the search is this tab's business, not the browser's
+    // history.
+    void runSearch(q)
   }
 
   async function paste() {
@@ -163,6 +179,28 @@ export function PublicHome() {
 
   const activeRequests = queue.requests.filter((r) => r.state === 'queued')
   const readyRequests = queue.requests.filter((r) => r.state === 'ready')
+
+  /**
+   * The selected track's current download, if it has one.
+   *
+   * The sheet's button must reflect reality: a prepared file has to be collected, not
+   * requested again. Re-POSTing a ready request returns the same id, so the visitor got
+   * nothing and the only working button was the one behind the panel's backdrop.
+   */
+  const selectedRequest = useMemo(() => {
+    if (!selectedTrack) return null
+    const mine = queue.requests.filter((r) => r.track_id === selectedTrack.track_id)
+    // A ready file is the most useful thing to offer; otherwise the newest active one.
+    return mine.find((r) => r.state === 'ready') ?? mine.find((r) => r.state === 'queued') ?? null
+  }, [queue.requests, selectedTrack])
+
+  const selectedLocalKey = useMemo(() => {
+    const profile = selectedTrack?.profiles[0]
+    if (!selectedTrack || !profile) return ''
+    return deviceKey(selectedTrack.track_id, profile.profile_id, selectedTrack.revision)
+  }, [selectedTrack])
+
+  const selectedSaved = selectedLocalKey !== '' && savedKeys.has(selectedLocalKey)
 
   /** Start a download for a track: local copy first, otherwise one guest request. */
   async function startDownload(track: GuestTrack) {
@@ -194,11 +232,25 @@ export function PublicHome() {
       }
     }
 
-    // 2. Otherwise admit one request. The idempotency key is derived from the identity
-    // the visitor asked for, so a double click or a retried network call is one job.
+    // 2. Otherwise admit one request.
+    //
+    // The idempotency key identifies *this attempt*, not the track. A key derived from
+    // the track alone looked deterministic and caused a real failure: once the first
+    // request expired, every later click replayed its dead record and the visitor could
+    // never download that song again. Holding the key in a ref keeps a double click or a
+    // retried fetch on one request, while a new deliberate action gets a new key.
     try {
-      const idem = `web:${track.track_id}:${profile.profile_id}:${track.revision}`
+      const ident = `${track.track_id}:${profile.profile_id}:${track.revision}`
+      let idem = intentRef.current.get(ident)
+      if (!idem) {
+        idem = `web:${newIntentID()}`
+        intentRef.current.set(ident, idem)
+      }
       const created = await guestApi.create(track.track_id, profile.profile_id, idem)
+      // The attempt now exists on the server. Releasing the key here means a *later*
+      // deliberate download (after the file expired, was cancelled or was removed) asks
+      // for a new one instead of replaying this record forever.
+      intentRef.current.delete(ident)
       queue.add(created)
     } catch (err) {
       if (err instanceof GuestError && err.code === 'guest_disabled') {
@@ -417,27 +469,59 @@ export function PublicHome() {
                   </span>
                 </span>
               </label>
+              {/* One action, reflecting the track's real state. The previous version always
+                  called startDownload, so with a file already prepared the sheet's only
+                  button re-requested it and the working collector sat behind the backdrop. */}
               {(() => {
-                const profile = selectedTrack.profiles[0]
-                const key = profile
-                  ? deviceKey(selectedTrack.track_id, profile.profile_id, selectedTrack.revision)
-                  : ''
-                const local = savedKeys.has(key)
+                const busy = busyId !== null
+                const clear = (): { label: string; run: () => void; quiet?: boolean } => {
+                  if (selectedRequest?.state === 'ready') {
+                    return { label: 'Dosyayı al', run: () => void collect(selectedRequest) }
+                  }
+                  if (selectedRequest?.state === 'queued') {
+                    return {
+                      label: 'İptal',
+                      run: () => void queue.cancel(selectedRequest.request_id),
+                      quiet: true,
+                    }
+                  }
+                  if (selectedSaved) {
+                    return {
+                      label: 'Cihazdan indir',
+                      run: () => void startDownload(selectedTrack),
+                    }
+                  }
+                  return { label: 'İndir', run: () => void startDownload(selectedTrack) }
+                }
+                const action = clear()
                 return (
                   <button
-                    className="primary"
-                    disabled={busyId === selectedTrack.track_id}
-                    onClick={() => void startDownload(selectedTrack)}
+                    className={action.quiet ? 'pub-btn quiet sheet-action' : 'primary sheet-action'}
+                    disabled={busy}
+                    onClick={action.run}
                   >
                     <IconDownload size={16} />
-                    {busyId === selectedTrack.track_id
-                      ? 'Hazırlanıyor…'
-                      : local
-                        ? 'Cihazdan indir'
-                        : 'İndir'}
+                    {busyId === selectedTrack.track_id ? 'Hazırlanıyor…' : action.label}
                   </button>
                 )
               })()}
+              {/* A prepared file has a deadline; silence would make an expiring download
+                  look like a broken one. */}
+              {selectedRequest?.state === 'ready' && selectedRequest.expires_in_seconds ? (
+                <p className="small faint sheet-note">
+                  Dosya {formatDuration(selectedRequest.expires_in_seconds)} içinde alınmalı.
+                </p>
+              ) : null}
+              {selectedRequest?.state === 'queued' ? (
+                <p className="small faint sheet-note">
+                  {selectedRequest.queue_position && selectedRequest.queue_position > 0
+                    ? `Sırada ${selectedRequest.queue_position}.`
+                    : 'Sırada.'}{' '}
+                  {selectedRequest.eta_seconds
+                    ? `Tahmini ${formatDuration(selectedRequest.eta_seconds)}.`
+                    : ''}
+                </p>
+              ) : null}
               {/* Closing the sheet only dismisses the panel: the download it started keeps
                   running, which is why this is a separate, quiet action. */}
               <button className="pub-btn quiet sheet-close" onClick={() => setSelected(null)}>
@@ -591,6 +675,23 @@ function noticeFor(outcome: DownloadOutcome): Notice {
       return { tone: 'warn', text: 'Dosya hazır. Kaydetmek için düğmeye basın.' }
     case 'error':
       return { tone: 'err', text: outcome.message }
+  }
+}
+
+/**
+ * A fresh idempotency key for one download attempt.
+ *
+ * It must not derive from the track: a track-derived key tied every future download of
+ * that song to the first request's record, so once that record expired the visitor could
+ * never obtain the file again. Randomness per attempt keeps retries of *this* attempt on
+ * one request without freezing the track forever.
+ */
+function newIntentID(): string {
+  try {
+    return crypto.randomUUID()
+  } catch {
+    // Secure context is required for randomUUID; fall back rather than throw in a click.
+    return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
   }
 }
 

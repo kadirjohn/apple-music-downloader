@@ -1785,3 +1785,64 @@ for byte with zero API calls.
 dependency nor configured. This predates this work and was left alone rather than changing
 the toolchain silently. `make verify-changed` also runs `apps/desktop`, whose pixel tests
 fail on a clean HEAD; nothing under `apps/desktop` was touched here.
+
+### Sixth pass — audit fixes: concurrent delivery, mobile download, repeat download
+
+An independent audit over `946888ce` reported three failures that the existing tests had
+let through. All three reproduced exactly as described before any change was made:
+
+| Order | Result before the fix |
+| --- | --- |
+| Member first | job ready; member ready; **guest queued, grant 409** |
+| Guest first | job ready; member queued, **"asset is no longer available"**; guest ready |
+| One guest, empty queue | reported `queue_position: 2` |
+
+**Why it happened.** Member and guest admission share one job per asset key, which is what
+makes one provider call serve both. But `publish` branched on the job's *sponsor*: a
+guest-sponsored job returned into `publishGuest`, which never touched member state, and a
+member-sponsored job promoted all watchers without writing a guest copy. Whichever
+audience arrived second starved until its own TTL.
+
+**The fix.** The shared job is right and was kept. `publish` now writes the guest copy
+first — the member publishers *move* the staged file, so reading it afterwards failed with
+ENOENT — and the guest branch only takes a job exclusively when no member is waiting
+(`hasMemberWatchers`). Both audiences land in one transaction.
+
+**Mobile download.** The sheet's single action always called `startDownload`, so with a file
+already prepared it re-POSTed the request instead of collecting it; the working button sat
+behind the scrim, unusable on a phone. The sheet is now bound to the track's request and
+offers one state-appropriate action (İndir / Dosyayı al / İptal / Cihazdan indir), with the
+queue position, ETA and expiry shown.
+
+**Repeat download.** The idempotency key was `web:track:profile:revision` — a constant per
+track. Once a request expired, every later click replayed that dead record and the visitor
+could never download the song again. The key is now a per-attempt intent, held while the
+attempt is in flight and released once the server has it.
+
+**Defects found while fixing the above, none reported by the audit:**
+
+- A concurrent-reader race (`TestConcurrentReadersRaceCleanup`, ~2 failures in 20 runs on
+  unmodified code): the first completed delivery deleted the file while a second valid
+  grant had not opened its transfer yet, handing that reader a 410. Cleanup now also waits
+  for grants that have never started a transfer.
+- `PATCH /admin/rights/policies/{id}` inserted a new version but never repointed
+  `track_rights`, so **every rights edit was inert**: the screen reported success and the
+  catalog kept serving the old answer. Found by toggling the new guest control and watching
+  the visitor's search results not change. `ReviseRightsPolicy` now inserts and repoints in
+  one transaction.
+- The guest download location was absent from `nginx.conf`, so guest transfers fell through
+  to buffered proxying — spooling whole tracks to a temp file — and the grant token in the
+  path was logged.
+- A pasted Apple Music URL was written to the address bar and browser history by
+  `setParams({ q })`. The query now stays in component state; a legacy `?q=` link is read
+  once and the URL cleared with `replace`.
+- Anonymous `/` sent visitors to `/login` even with guest access open, and the sign-in page
+  had no way back to the catalog.
+- The rights screen had no guest control at all despite the backend supporting it.
+
+**Verification.** `go test -race ./...`, `go vet`, `gofmt`, `tsc --noEmit`, Vitest 11, and
+Playwright **39 passed**. A real guest download through local nginx produced 176,444 bytes,
+SHA-256 `056393f6…ab996dc`, and the nginx log contained zero `/guest/downloads/` entries.
+
+Every new regression test was confirmed to fail on the old code: the shared-job tests (both
+orders), the queue-position test, the mobile sheet test, and the rights-revision tests.

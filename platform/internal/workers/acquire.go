@@ -315,14 +315,15 @@ func (w *AcquisitionWorker) publish(ctx context.Context, claim *queue.Claim, ass
 	if w.isFallbackRequeue(ctx, claim.Job.Job.ID, claim.Job.Job.AssetID) {
 		mode = domain.ModeLocalEphemeral
 	}
-	var publisher Publisher
-	// A guest job publishes through the guest publisher and nothing else. Returning here
-	// rather than setting a default keeps the member publishers out of reach entirely:
-	// there is no alternates entry, so no failure path can route a visitor's bytes into
-	// the library, the object store or Telegram.
-	if IsGuestSponsor(claim.Job.Job.SponsorUserID) && w.GuestPublisher != nil {
+	// A job can be shared by both audiences: admission joins an active job by asset key,
+	// so a member who asks for an asset a visitor already queued attaches to that job.
+	// The guest branch therefore only takes the job exclusively when no member is also
+	// waiting; otherwise the shared path below serves both.
+	if IsGuestSponsor(claim.Job.Job.SponsorUserID) && w.GuestPublisher != nil && !w.hasMemberWatchers(ctx, claim.Job.Job.ID) {
 		return w.publishGuest(ctx, claim, asset, staged)
 	}
+
+	var publisher Publisher
 	// alternates keeps every publisher by capability so a failing native publish can
 	// still preserve the verified bytes for web delivery.
 	alternates := make(map[domain.DeliveryMode]Publisher, len(w.Publishers))
@@ -367,6 +368,19 @@ func (w *AcquisitionWorker) publish(ctx context.Context, claim *queue.Claim, ass
 		_ = w.DB.SetRequestJobState(ctx, tx, claim.Job.Job.ID, domain.JobPublishing)
 		if err := db.MarkAssetVerified(ctx, tx, asset); err != nil {
 			return err
+		}
+		// A portal visitor can be waiting on this same job, because admission shares one
+		// job per asset key across both audiences. Publishing only for the member would
+		// leave the visitor queued until their own TTL expired, and publishing only for
+		// the visitor (the old early return) left the member without a location.
+		//
+		// Guest first, deliberately: the member publishers *move* the staged file (an
+		// ephemeral publish renames it into a location), so reading it afterwards fails
+		// with ENOENT. This is a no-op when no visitor is queued for the job.
+		if w.GuestPublisher != nil {
+			if werr := w.GuestPublisher.Publish(ctx, tx, claim, asset, staged); werr != nil {
+				return werr
+			}
 		}
 		if err := publisher.Publish(ctx, tx, claim, asset, staged); err != nil {
 			// A native target that is not configured yet is an operator gap, not a
@@ -444,6 +458,22 @@ func (w *AcquisitionWorker) publish(ctx context.Context, claim *queue.Claim, ass
 	_ = w.Staging.Remove(staged.Rel)
 	w.log().Info("acquisition ready", "job", claim.Job.Job.ID, "asset", asset.ID, "bytes", asset.Bytes)
 	return nil
+}
+
+// hasMemberWatchers reports whether any member request is still attached to and waiting
+// on this job. It decides whether a guest-sponsored job may be published for visitors
+// only: a member who attached to the same job needs a member location too.
+func (w *AcquisitionWorker) hasMemberWatchers(ctx context.Context, jobID domain.JobID) bool {
+	var n int
+	err := w.DB.SQL.QueryRowContext(ctx, `
+		SELECT COUNT(*) FROM job_requests
+		WHERE job_id = ? AND detached_at IS NULL`, jobID).Scan(&n)
+	if err != nil {
+		// Fail towards serving both audiences: an unreadable count must not silently
+		// strand a member, and publishing an extra ephemeral copy costs nothing.
+		return true
+	}
+	return n > 0
 }
 
 // isFallbackRequeue reports whether this job is a *second* job for an asset that

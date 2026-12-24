@@ -1,7 +1,8 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth/AuthContext'
 import { ApiError } from '../api/client'
+import { statusApi } from '../api/endpoints'
 import { ErrorBanner } from '../components/ui'
 import { IconMusic } from '../components/icons'
 
@@ -12,6 +13,22 @@ export function Login() {
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  // Only offered when the server says the public catalog is open; a dead link to a
+  // sign-in wall would be worse than no link.
+  const [guestOpen, setGuestOpen] = useState(false)
+
+  useEffect(() => {
+    let cancelled = false
+    statusApi
+      .status()
+      .then((s) => {
+        if (!cancelled) setGuestOpen(!s.login_required)
+      })
+      .catch(() => undefined)
+    return () => {
+      cancelled = true
+    }
+  }, [])
 
   if (user) {
     nav('/', { replace: true })
@@ -90,6 +107,15 @@ export function Login() {
             {busy ? 'Giriş yapılıyor…' : 'Giriş yap'}
           </button>
         </form>
+
+        {/* When the operator has opened the catalog, sign-in is a choice rather than the
+            only door. Without this, a visitor who followed a /login link had no way back
+            to the public page short of editing the address bar. */}
+        {guestOpen && (
+          <p className="small" style={{ textAlign: 'center', marginTop: 'var(--s-4)' }}>
+            <Link to="/public">Hesap açmadan devam et</Link>
+          </p>
+        )}
 
         <p className="small faint" style={{ textAlign: 'center', marginTop: 'var(--s-4)' }}>
           Davet bağlantınız varsa <Link to="/invite">hesabınızı oluşturabilirsiniz</Link>.

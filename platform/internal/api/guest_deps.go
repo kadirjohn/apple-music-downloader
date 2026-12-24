@@ -35,6 +35,7 @@ type GuestWorkspace interface {
 	RecordRange(ctx context.Context, leaseID domain.LeaseID, start, end int64) (bool, error)
 	FinishTransfer(ctx context.Context, leaseID domain.LeaseID, completed bool, sent int64) error
 	OpenTransfers(ctx context.Context, requestID string) (int, error)
+	LiveGrants(ctx context.Context, requestID string) (int, error)
 	CountWaitingOnJob(ctx context.Context, jobID string) (int, error)
 }
 

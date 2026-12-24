@@ -586,8 +586,11 @@ func (s *Server) guestRequestDTO(ctx context.Context, req guest.Request) map[str
 	switch req.State {
 	case domain.GuestQueued:
 		if req.JobID != "" {
-			if ahead, eta, known, err := s.GuestMain.QueuePosition(ctx, req.JobID); err == nil {
-				dto["queue_position"] = ahead + 1
+			// QueuePosition already reports a 1-based scheduler position (queue.Position
+			// returns i+1), so adding another one made the only guest in an empty queue
+			// say "2nd". Report it as given.
+			if position, eta, known, err := s.GuestMain.QueuePosition(ctx, req.JobID); err == nil && position > 0 {
+				dto["queue_position"] = position
 				if known {
 					dto["eta_seconds"] = eta
 				}
@@ -639,7 +642,16 @@ func (s *Server) guestCleanup(ctx context.Context, requestID string) {
 	if s.GuestFiles == nil {
 		return
 	}
+	// An open transfer is the obvious reason to keep the bytes, but it is not the only
+	// one. A visitor can hold a valid grant that has not opened a transfer yet — a
+	// resumed download, a second tab, or simply a slower connection. Deleting the file on
+	// the first completed delivery turned that pending grant into a 410 for a file the
+	// visitor was entitled to receive. Keep the bytes while any live grant remains and let
+	// the janitor, which runs after the ready deadline, do the final sweep.
 	if n, err := s.Guests.OpenTransfers(ctx, requestID); err == nil && n > 0 {
+		return
+	}
+	if n, err := s.Guests.LiveGrants(ctx, requestID); err == nil && n > 0 {
 		return
 	}
 	req, err := s.Guests.GetByID(ctx, requestID)

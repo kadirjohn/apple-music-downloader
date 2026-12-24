@@ -1,5 +1,7 @@
+import { useEffect, useState } from 'react'
 import { Navigate, Route, Routes } from 'react-router-dom'
 import { useAuth } from './auth/AuthContext'
+import { statusApi } from './api/endpoints'
 import { Layout } from './components/Layout'
 import { Login } from './pages/Login'
 import { AcceptInvite } from './pages/AcceptInvite'
@@ -29,10 +31,39 @@ import { PublicLayout } from './components/PublicLayout'
 import { PublicHome } from './pages/PublicHome'
 import { DeviceLibrary } from './pages/DeviceLibrary'
 
+/**
+ * The landing redirect for someone who is not signed in.
+ *
+ * Sending every anonymous visit to /login made the public catalog unreachable through the
+ * site's own front door: an operator who opened guest access still saw a sign-in wall at
+ * `/`. When login is not required, `/` belongs to the public page; when it is, sign-in is
+ * the only honest destination. The setting is read from the same /status call the app
+ * already makes, and any failure is treated as "login required" — the safe default.
+ */
+function useGuestOpen(): boolean | null {
+  const [open, setOpen] = useState<boolean | null>(null)
+  useEffect(() => {
+    let cancelled = false
+    statusApi
+      .status()
+      .then((s) => {
+        if (!cancelled) setOpen(!s.login_required)
+      })
+      .catch(() => {
+        if (!cancelled) setOpen(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [])
+  return open
+}
+
 function RequireAuth({ children }: { children: React.ReactNode }) {
   const { user, loading } = useAuth()
-  if (loading) return <div className="main">Yükleniyor…</div>
-  if (!user) return <Navigate to="/login" replace />
+  const guestOpen = useGuestOpen()
+  if (loading || (!user && guestOpen === null)) return <div className="main">Yükleniyor…</div>
+  if (!user) return <Navigate to={guestOpen ? '/public' : '/login'} replace />
   return <>{children}</>
 }
 

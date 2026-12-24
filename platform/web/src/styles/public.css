@@ -789,6 +789,51 @@
     grid-template-columns: minmax(0, 1fr);
   }
 
+  /* A pasted Apple Music URL is long, and in "Parçayı bul" mode the submit button grows
+     to fit its label. On one row the two leave the input 85px at 360 — narrow enough that
+     the visitor cannot see or correct what they pasted. Let the bar wrap and give the
+     input the first line to itself, with the actions beneath it. */
+  .pub-search {
+    flex-wrap: wrap;
+    row-gap: var(--s-2);
+  }
+
+  /* The glyph and the input share the first line; the actions take the second.
+     The glyph is `flex: none` in the base rule and sized to the icon, so letting the
+     input grow past 100% would push it to a line of its own — hence the explicit basis
+     that leaves room for the glyph. */
+  /* The input owns the first line in both modes, beside the glyph. The basis subtracts
+     the glyph plus the row gap; leaving either out overflowed the line and wrapped the
+     input below its own icon. A shorter basis let the paste button sit beside the input
+     while the submit wrapped alone to the left, so the same control looked like two
+     different designs depending on what was typed. */
+  .pub-search input {
+    flex: 1 1 calc(100% - 48px);
+    order: 0;
+    min-width: 0;
+  }
+
+  .pub-search .search-glyph {
+    order: 0;
+  }
+
+  .pub-paste,
+  .pub-submit {
+    order: 1;
+    flex: 0 0 auto;
+  }
+
+  /* The submit is the primary action and holds the right edge; the paste sits to its
+     left rather than the two fighting for the row. */
+  .pub-paste {
+    margin-left: auto;
+  }
+
+  .pub-submit {
+    margin-left: 0;
+    min-width: 96px;
+  }
+
   /* The paste button becomes its glyph alone, as intended: at phone widths the word
      squeezed the input until the placeholder was cut mid-word. The button keeps its
      explicit aria-label, so the control is still named for assistive tech. */
@@ -825,6 +870,7 @@
       'cover head'
       'specs specs'
       'keep keep'
+      'note note'
       'action action'
       'close close';
     align-items: center;
@@ -854,6 +900,13 @@
     padding: 0;
   }
 
+  /* The deadline is one sentence, not a column: without an area it fell into the implicit
+     second track and wrapped to four lines beside the cover. */
+  .pub-detail > .sheet-note {
+    grid-area: note;
+    margin: 0;
+  }
+
   .pub-detail > .primary {
     grid-area: action;
   }
@@ -880,6 +933,20 @@
 
   .pub-header {
     padding: 0 var(--s-4);
+    gap: var(--s-2);
+  }
+
+  /* At phone widths the labels wrapped to two lines inside a 64px bar, which reads as a
+     broken header. The links keep their icons and their accessible names, and the noun
+     that matters — where to go — stays legible through the icon and the aria-label. */
+  .pub-nav a > span {
+    display: none;
+  }
+
+  .pub-nav a,
+  .pub-nav button {
+    padding: 0 var(--s-2);
+    white-space: nowrap;
   }
 
   .pub-main {

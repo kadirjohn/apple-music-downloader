@@ -199,4 +199,8 @@ export interface StatusResponse {
   accepting_requests: boolean
   cache_delivery: boolean
   delivery_modes: DeliveryMode[]
+  /** Whether the public catalog needs no account. The server always sends it. */
+  login_required: boolean
+  /** The configured public base URL, when the server reports one. */
+  public_url?: string
 }

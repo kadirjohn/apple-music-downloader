@@ -4,7 +4,10 @@ const USER = process.env.E2E_USER ?? 'owner'
 const PASS = process.env.E2E_PASS ?? 'owner-password-123'
 
 test('user can log in, search, request and download a prepared file', async ({ page }) => {
-  await page.goto('/')
+  // Go straight to /login rather than relying on what "/" happens to do. That route
+  // depends on the access setting — with guest access open, "/" is the public catalog —
+  // and a login test should not change meaning according to another feature's state.
+  await page.goto('/login')
   await expect(page.getByRole('heading', { name: 'Giriş yap' })).toBeVisible()
   await page.getByLabel('Kullanıcı adı').fill(USER)
   await page.getByLabel('Parola').fill(PASS)

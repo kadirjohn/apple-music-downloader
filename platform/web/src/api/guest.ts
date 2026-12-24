@@ -189,6 +189,48 @@ export const guestApi = {
   },
 
   /**
+   * Hand a granted file straight to the browser's download manager.
+   *
+   * Used when nothing will be archived: buffering the whole track into a Blob first would
+   * read it twice and hold a second copy in memory on a phone. The navigation carries the
+   * existing session cookie, and the grant is single-use, so no token is kept afterwards.
+   *
+   * Returns a discriminated result rather than throwing, because "the browser would not
+   * start a direct download" is a condition the caller can recover from by buffering.
+   */
+  async downloadDirect(
+    requestId: string,
+    _onProgress?: (received: number, total: number) => void,
+    _signal?: AbortSignal,
+  ): Promise<
+    { kind: 'started' } | { kind: 'too_large' } | { kind: 'error'; code: string }
+  > {
+    let grant: GuestGrant
+    try {
+      grant = await this.grant(requestId)
+    } catch (err) {
+      if (err instanceof GuestError) return { kind: 'error', code: err.code }
+      return { kind: 'error', code: 'network_error' }
+    }
+    // A streaming response cannot be started from a URL for a credential-scoped blob in
+    // every browser; the anchor path is the portable one and lets the download manager own
+    // the transfer. Failure to start is reported so the caller can buffer instead.
+    try {
+      const a = document.createElement('a')
+      a.href = grant.url
+      // No `download` attribute: the server already sends Content-Disposition, and
+      // overriding it with a client-side name would lose the server's filename.
+      a.rel = 'noopener'
+      document.body.appendChild(a)
+      a.click()
+      a.remove()
+      return { kind: 'started' }
+    } catch {
+      return { kind: 'too_large' }
+    }
+  },
+
+  /**
    * Stream a granted file. The grant URL is single-use and short-lived, so it is fetched
    * fresh and never stored. `onChunk` receives the accumulated byte count so the UI can
    * show real progress instead of an indeterminate spinner.

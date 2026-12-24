@@ -17,6 +17,7 @@ import (
 	"github.com/kadirjohn/amdl-platform/internal/domain"
 	"github.com/kadirjohn/amdl-platform/internal/guest"
 	"github.com/kadirjohn/amdl-platform/internal/guestadapter"
+	"github.com/kadirjohn/amdl-platform/internal/ids"
 	"github.com/kadirjohn/amdl-platform/internal/maintenance"
 	"github.com/kadirjohn/amdl-platform/internal/metrics"
 	"github.com/kadirjohn/amdl-platform/internal/workers"
@@ -134,6 +135,36 @@ func (g *GuestEnv) GrantGuestRights(t *testing.T, trackID domain.TrackID) {
 		UPDATE rights_policies SET allow_guest_download = 1 WHERE id = (
 		  SELECT policy_id FROM track_rights WHERE track_id = ?)`, trackID); err != nil {
 		t.Fatalf("grant guest rights: %v", err)
+	}
+}
+
+// PolicyForTrack returns the policy a track's rights currently point at.
+func (g *GuestEnv) PolicyForTrack(t *testing.T, trackID domain.TrackID) domain.RightsPolicyID {
+	t.Helper()
+	var id string
+	if err := g.DB.SQL.QueryRowContext(context.Background(),
+		`SELECT policy_id FROM track_rights WHERE track_id = ?`, trackID).Scan(&id); err != nil {
+		t.Fatalf("policy for track: %v", err)
+	}
+	return domain.RightsPolicyID(id)
+}
+
+// ReviseGuestRight changes one policy's guest flag through the same code path the admin
+// endpoint uses, so the test exercises the real revision rather than a direct UPDATE. The
+// point is that a revision must take effect, not merely be stored.
+func (g *GuestEnv) ReviseGuestRight(t *testing.T, policyID domain.RightsPolicyID, allow bool) {
+	t.Helper()
+	ctx := context.Background()
+	current, err := g.DB.RightsPolicyByID(ctx, policyID)
+	if err != nil {
+		t.Fatalf("read policy: %v", err)
+	}
+	next := current
+	next.ID = domain.RightsPolicyID(ids.New(ids.RightsPolicy))
+	next.Version = current.Version + 1
+	next.AllowGuestDownload = allow
+	if err := g.DB.ReviseRightsPolicy(ctx, policyID, next); err != nil {
+		t.Fatalf("revise policy: %v", err)
 	}
 }
 

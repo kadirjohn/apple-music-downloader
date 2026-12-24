@@ -480,7 +480,12 @@ func (s *Server) handleAdminPolicyPatch(w http.ResponseWriter, r *http.Request) 
 	}
 	// A reviewed policy stores its reviewer and timestamp for audit; the row is new, so
 	// history is preserved.
-	if err := s.DB.CreateRightsPolicy(ctx, domain.RightsPolicy{
+	//
+	// The new version must also become the one that governs: `track_rights.policy_id` is
+	// what every consumer joins on, so inserting a row without repointing the tracks left
+	// the edit inert. A toggle appeared to save, the screen reported success, and the
+	// public catalog kept serving the old answer.
+	if err := s.DB.ReviseRightsPolicy(ctx, current.ID, domain.RightsPolicy{
 		ID: domain.RightsPolicyID(ids.New(ids.RightsPolicy)), ScopeKey: next.ScopeKey,
 		Version: next.Version, Status: next.Status,
 		SourceAuthorizationRef:       next.SourceAuthorizationRef,

@@ -620,3 +620,41 @@ download. Each failed the test written for it.
 
 **Not verified here:** a real Telegram chat and a real S3/R2 bucket remain
 credential-gated and unchanged from the previous phase.
+
+## Audit fixes (sixth phase)
+
+An independent audit of `946888ce` found that the concurrency and download work was
+incomplete. Every reported failure reproduced before being fixed.
+
+**Concurrent delivery.** Member and guest share one job per asset key, so one provider call
+serves both — but the publish step branched on the job's *sponsor*, so whichever audience
+arrived second was never served. A member-first pair left the visitor queued with a 409; a
+guest-first pair left the member with "asset is no longer available". Publish now writes
+both copies in one transaction, guest first because the member publisher moves the staged
+file.
+
+**Mobile.** The sheet's only button re-requested a prepared file instead of collecting it,
+and the working button sat behind the modal scrim. One state-aware action replaced it.
+
+**Repeat downloads.** A constant idempotency key meant an expired request could never be
+replaced; the visitor could not download that track again. Keys are now per attempt.
+
+**Also found and fixed:** a concurrent-reader 410 race (pre-existing, ~10% of runs); rights
+edits that were silently inert because the new policy version was never bound to the
+track; guest downloads buffered by nginx with their grant token logged; pasted Apple Music
+URLs written into browser history; anonymous `/` going to sign-in with guest access open.
+
+| Check | Result |
+| --- | --- |
+| `go test -race ./...` | green |
+| `go vet` / `gofmt` / `git diff --check` | clean |
+| `tsc --noEmit` / Vitest | clean / 11 passed |
+| `make e2e` | 39 passed |
+| Guest download through local nginx | 176,444 B, SHA-256 `056393f6…ab996dc` |
+| nginx log for `/guest/downloads/` | 0 entries |
+
+Regression tests for each fix were confirmed to fail against the pre-fix code.
+
+**Not exercised:** multiple quality profiles are not selectable because the seeded catalog
+enables exactly one, so a multi-profile chooser would be untested UI. The chosen
+`profile_id` does flow through request, transfer and archive key.

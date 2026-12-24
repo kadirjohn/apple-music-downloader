@@ -521,6 +521,29 @@ func (s *Store) OpenTransfers(ctx context.Context, requestID string) (int, error
 	return n, err
 }
 
+// LiveGrants counts grants that are still valid and have not delivered yet.
+//
+// A visitor holding one of these is entitled to the bytes: they may be resuming, opening
+// a second tab, or simply slower than the first reader. Deleting a delivered file purely
+// because no transfer happened to be open at that instant turned a valid grant into a 410,
+// which a concurrent-reader test caught intermittently.
+//
+// "Waiting" means a grant that has never opened a transfer. A grant whose transfer was
+// opened — even a HEAD or a narrow range that did not complete the file — has already had
+// its chance at the bytes, so it must not pin them; a finished delivery is entitled to
+// its cleanup. This is the narrow condition that lets a concurrent reader in without
+// deferring cleanup indefinitely.
+func (s *Store) LiveGrants(ctx context.Context, requestID string) (int, error) {
+	var n int
+	err := s.guestDB.QueryRowContext(ctx, `
+		SELECT COUNT(*) FROM guest_grants g
+		WHERE g.request_id = ? AND g.revoked_at IS NULL AND g.expires_at > ?
+		  AND NOT EXISTS (
+		    SELECT 1 FROM guest_transfers t WHERE t.grant_id = g.id)`,
+		requestID, msOf(s.now())).Scan(&n)
+	return n, err
+}
+
 // DetachAndExpire is the cleanup transition: a request whose bytes are gone becomes
 // expired regardless of whether delivery finished.
 func (s *Store) DetachAndExpire(ctx context.Context, requestID string) error {

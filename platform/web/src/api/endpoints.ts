@@ -426,6 +426,8 @@ export interface RightsPolicy {
   allowed_telegram: boolean
   allow_local_library_retention: boolean
   allow_remote_retention: boolean
+  /** Whether an anonymous visitor may download this. Separate from member rights. */
+  allow_guest_download: boolean
   expires_at?: string | null
 }
 

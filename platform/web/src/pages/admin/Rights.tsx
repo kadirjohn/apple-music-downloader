@@ -30,6 +30,30 @@ export function Rights() {
     }
   }
 
+  /**
+   * Toggle a policy's guest visibility in place.
+   *
+   * Without this the only way to publish a seeded track was to recreate its policy, which
+   * would reset the authorization references behind it. Patching the one flag keeps the
+   * existing rights record — and its evidence — intact.
+   */
+  async function setGuest(id: string, allow: boolean) {
+    setError('')
+    try {
+      await adminApi.patchPolicy(id, { allow_guest_download: allow, status: 'approved' })
+      // The server bumps the policy version; re-read rather than guessing the new one.
+      await load()
+      setNotice(
+        allow
+          ? 'Parça misafirlere açıldı.'
+          : 'Parça artık yalnızca giriş yapan kullanıcılara açık.',
+      )
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Güncellenemedi.')
+      await load()
+    }
+  }
+
   if (error && !policies) return <ErrorBanner message={error} />
   if (!policies) return <Skeleton lines={4} />
 
@@ -65,6 +89,7 @@ export function Rights() {
               <th>Sürüm</th>
               <th>Durum</th>
               <th>İzinler</th>
+              <th>Misafir</th>
               <th />
             </tr>
           </thead>
@@ -87,6 +112,22 @@ export function Rights() {
                   ]
                     .filter(Boolean)
                     .join(' · ') || '—'}
+                </td>
+                <td>
+                  {/* Only meaningful with the web right: a policy without it can never
+                      serve a visitor, so the control is disabled rather than misleading. */}
+                  <label className="switch">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(p.allow_guest_download)}
+                      disabled={!p.allowed_web || p.status !== 'approved'}
+                      onChange={(e) => void setGuest(p.id, e.target.checked)}
+                      aria-label={`${p.scope_key} misafirlere açık`}
+                    />
+                    <span className="switch-track" aria-hidden="true">
+                      <span className="switch-thumb" />
+                    </span>
+                  </label>
                 </td>
                 <td>
                   {p.status === 'approved' && (
@@ -129,6 +170,9 @@ function NewPolicyForm({
     allowed_telegram: false,
     allow_local_library_retention: false,
     allow_remote_retention: false,
+    // Off by default: publishing a track to anonymous visitors is a deliberate decision,
+    // never a side effect of granting members access.
+    allow_guest_download: false,
   })
   const [busy, setBusy] = useState(false)
 
@@ -222,6 +266,15 @@ function NewPolicyForm({
         {toggle('allowed_telegram', 'Telegram teslimi', 'Dosya kullanıcının bağlı sohbetine gönderilebilir.')}
         {toggle('allow_local_library_retention', 'Yerel kütüphane', 'Dosya sunucudaki kalıcı kütüphanede tutulabilir.')}
         {toggle('allow_remote_retention', 'Uzak depo', 'Dosya yetkili nesne deposunda tutulabilir (Remote Web).')}
+        {/* Public availability rides on the web right: a visitor can only download over
+            HTTP, so offering this without `allowed_web` would describe a state that can
+            never be served. */}
+        {perms.allowed_web &&
+          toggle(
+            'allow_guest_download',
+            'Misafirler indirebilir',
+            'Bu parça, giriş yapmamış ziyaretçilere de açık olur.',
+          )}
       </div>
 
       <div className="row">

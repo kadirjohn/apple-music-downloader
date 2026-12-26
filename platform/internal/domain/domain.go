@@ -248,7 +248,7 @@ const (
 
 // -- Records -----------------------------------------------------------------
 
-// User is a platform account. PasswordHash is never serialized.
+// User is a platform account. PasswordHash and external OIDC identifiers are never serialized.
 type User struct {
 	ID                 UserID    `json:"id"`
 	Username           string    `json:"username"`
@@ -257,6 +257,8 @@ type User struct {
 	PasswordHash       string    `json:"-"`
 	RoleID             RoleID    `json:"role_id"`
 	Status             string    `json:"status"` // enabled | suspended | deleted
+	OIDCIssuer         string    `json:"-"`
+	OIDCSubject        string    `json:"-"`
 	CreatedAt          time.Time `json:"created_at"`
 	UpdatedAt          time.Time `json:"updated_at"`
 }

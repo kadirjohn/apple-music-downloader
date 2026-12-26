@@ -116,6 +116,15 @@ type Config struct {
 	// (X-Real-IP, X-Forwarded-For) are believed. Empty trusts no header, so every
 	// request is keyed on its own connection address.
 	TrustedProxies []netip.Prefix
+
+	// OIDC SSO configuration (Authorization Code + PKCE). Disabled by default.
+	OIDCEnabled      bool
+	OIDCIssuer       string
+	OIDCClientID     string
+	OIDCClientSecret string
+	OIDCRedirectURL  string
+	OIDCOwnerSubFile string
+	OIDCLabel        string
 }
 
 // Preset mirrors domain.Preset without importing domain (config stays leaf-level).
@@ -333,6 +342,29 @@ func loadFrom(getenv func(string) string) (Config, error) {
 		c.MasterKey = []byte(v)
 	}
 
+	setBool("PLATFORM_OIDC_ENABLED", &c.OIDCEnabled)
+	set("PLATFORM_OIDC_ISSUER", &c.OIDCIssuer)
+	set("PLATFORM_OIDC_CLIENT_ID", &c.OIDCClientID)
+	set("PLATFORM_OIDC_REDIRECT_URL", &c.OIDCRedirectURL)
+	set("PLATFORM_OIDC_OWNER_SUB_FILE", &c.OIDCOwnerSubFile)
+	set("PLATFORM_OIDC_LABEL", &c.OIDCLabel)
+	if path := get("PLATFORM_OIDC_CLIENT_SECRET_FILE"); path != "" {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("PLATFORM_OIDC_CLIENT_SECRET_FILE: %w", err))
+		} else {
+			c.OIDCClientSecret = strings.TrimSpace(string(data))
+		}
+	} else if v := get("PLATFORM_OIDC_CLIENT_SECRET"); v != "" {
+		c.OIDCClientSecret = v
+	}
+	if c.OIDCEnabled {
+		c.OIDCIssuer = strings.TrimRight(c.OIDCIssuer, "/")
+		if c.OIDCRedirectURL == "" && c.PublicURL != "" {
+			c.OIDCRedirectURL = c.PublicBase() + "/auth/oidc/callback"
+		}
+	}
+
 	if err := c.Validate(); err != nil {
 		errs = append(errs, err)
 	}
@@ -401,6 +433,20 @@ func (c *Config) Validate() error {
 		}
 		if c.RemoteStoreCredentialsFile == "" {
 			errs = append(errs, errors.New("remote store requires PLATFORM_REMOTE_STORE_CREDENTIALS_FILE"))
+		}
+	}
+	if c.OIDCEnabled {
+		if u, err := url.Parse(c.OIDCIssuer); err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
+			errs = append(errs, errors.New("PLATFORM_OIDC_ISSUER must be an absolute http(s) URL"))
+		}
+		if c.OIDCClientID == "" {
+			errs = append(errs, errors.New("PLATFORM_OIDC_CLIENT_ID is required when OIDC is enabled"))
+		}
+		if c.OIDCClientSecret == "" {
+			errs = append(errs, errors.New("PLATFORM_OIDC_CLIENT_SECRET(_FILE) is required when OIDC is enabled"))
+		}
+		if u, err := url.Parse(c.OIDCRedirectURL); err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
+			errs = append(errs, errors.New("PLATFORM_OIDC_REDIRECT_URL must be an absolute http(s) URL"))
 		}
 	}
 	if c.Env == EnvProduction && !c.SecureCookies {

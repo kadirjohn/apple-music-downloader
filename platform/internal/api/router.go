@@ -33,6 +33,7 @@ import (
 type Server struct {
 	DB            *db.DB
 	Auth          *auth.Service
+	OIDC          *auth.OIDCClient
 	Catalog       *catalog.Service
 	Artwork       *artwork.Service
 	Requests      *requests.Service
@@ -114,6 +115,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /metrics", s.handleMetrics)
 
 	// Auth.
+	mux.HandleFunc("GET /api/platform/v1/auth/providers", s.handleAuthProviders)
+	mux.HandleFunc("GET /api/platform/v1/auth/oidc/start", s.handleOIDCStart)
+	mux.HandleFunc("GET /auth/oidc/callback", s.handleOIDCCallback)
 	mux.HandleFunc("POST /api/platform/v1/auth/login", s.handleLogin)
 	mux.HandleFunc("POST /api/platform/v1/auth/logout", requireAuth(s.handleLogout))
 	mux.HandleFunc("GET /api/platform/v1/auth/me", s.handleMe)

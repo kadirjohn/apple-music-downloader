@@ -3,9 +3,11 @@ package auth
 import (
 	"context"
 	"crypto/sha256"
+	"crypto/subtle"
 	"database/sql"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"log/slog"
 	"strings"
 	"sync"
@@ -38,6 +40,20 @@ func NewService(d *db.DB, sessionTTL time.Duration, logger *slog.Logger) *Servic
 		Logger:        logger,
 		limiter:       newAttemptLimiter(5, 15*time.Minute),
 		defaultLimits: domain.UserLimits{DailyRequestLimit: 20, MaxActiveRequests: 10, MaxBatchTracks: 25},
+	}
+}
+
+// SetDefaultLimits configures the default per-user limits applied to newly created accounts
+// (invites, bootstrap, and OIDC auto-provisioning).
+func (s *Service) SetDefaultLimits(l domain.UserLimits) {
+	if l.DailyRequestLimit > 0 {
+		s.defaultLimits.DailyRequestLimit = l.DailyRequestLimit
+	}
+	if l.MaxActiveRequests > 0 {
+		s.defaultLimits.MaxActiveRequests = l.MaxActiveRequests
+	}
+	if l.MaxBatchTracks > 0 {
+		s.defaultLimits.MaxBatchTracks = l.MaxBatchTracks
 	}
 }
 
@@ -75,6 +91,12 @@ func (s *Service) Login(ctx context.Context, username, password, remoteKey strin
 	}
 	u, err := s.DB.UserByNormalizedUsername(ctx, db.NormalizeUsername(username))
 	if err != nil {
+		rbac.DummyVerify(password)
+		s.limiter.fail(remoteKey, s.Now())
+		return LoginResult{}, ErrBadCredentials
+	}
+	// Passwordless OIDC-only accounts carry a '!' marker and can never log in locally.
+	if strings.HasPrefix(u.PasswordHash, "!") {
 		rbac.DummyVerify(password)
 		s.limiter.fail(remoteKey, s.Now())
 		return LoginResult{}, ErrBadCredentials
@@ -325,6 +347,230 @@ func (s *Service) Bootstrap(ctx context.Context, username, password string) (boo
 		return false, err
 	}
 	return true, nil
+}
+
+const oidcOnlyPasswordMarker = "!oidc-only!"
+
+// LoginWithOIDC authorizes verified OIDC claims, links or provisions the corresponding
+// platform user account, and issues a standard platform session.
+//
+// Invariants enforced:
+//   - Defense-in-depth app check: claims.Apps must contain expectedApp OR the caller
+//     must be the strictly verified single owner.
+//   - Strict single-owner mapping: an OIDC user is mapped to the `owner` role ONLY if
+//     claims.Role == "owner" AND ownerSub is non-empty AND equals claims.Subject.
+//     When matched, it links to the existing bootstrap owner row so history is kept.
+//   - Existing suspended/deleted accounts are always rejected.
+//   - Auto-provisioned accounts receive defaultLimits (preserving daily limits) and
+//     a passwordless marker so local password login cannot be used for them.
+func (s *Service) LoginWithOIDC(ctx context.Context, claims OIDCClaims, expectedApp, ownerSub string) (LoginResult, error) {
+	issuer := strings.TrimRight(strings.TrimSpace(claims.Issuer), "/")
+	sub := strings.TrimSpace(claims.Subject)
+	if issuer == "" || sub == "" {
+		return LoginResult{}, ErrOIDCAccessDenied
+	}
+	email := strings.TrimSpace(claims.Email)
+	name := strings.TrimSpace(claims.Name)
+	claimRole := strings.ToLower(strings.TrimSpace(claims.Role))
+	ownerSub = strings.TrimSpace(ownerSub)
+	expectedApp = strings.ToLower(strings.TrimSpace(expectedApp))
+
+	isVerifiedOwner := claimRole == rbac.RoleOwner &&
+		ownerSub != "" &&
+		subtle.ConstantTimeCompare([]byte(sub), []byte(ownerSub)) == 1
+
+	hasApp := expectedApp != "" && oidcAppsContain(claims.Apps, expectedApp)
+	if !hasApp && !isVerifiedOwner {
+		return LoginResult{}, ErrOIDCAccessDenied
+	}
+
+	var user domain.User
+	err := s.DB.WriteTx(ctx, func(tx *sql.Tx) error {
+		existing, err := db.UserByOIDCTx(ctx, tx, issuer, sub)
+		if err == nil {
+			if existing.Status != "enabled" {
+				return ErrSuspended
+			}
+			if email != "" && existing.Email != email {
+				if uerr := db.UpdateUserEmailTx(ctx, tx, existing.ID, email); uerr != nil {
+					return uerr
+				}
+				existing.Email = email
+			}
+			user = existing
+			return nil
+		}
+		if !errors.Is(err, db.ErrNotFound) {
+			return err
+		}
+
+		// Not yet linked by (issuer, subject).
+		if isVerifiedOwner {
+			owner, oerr := db.FirstOwnerUserTx(ctx, tx)
+			if oerr == nil {
+				if owner.Status != "enabled" {
+					return ErrSuspended
+				}
+				if owner.OIDCSubject != "" && (owner.OIDCIssuer != issuer || owner.OIDCSubject != sub) {
+					return ErrOIDCAccessDenied
+				}
+				if lerr := db.LinkUserOIDCTx(ctx, tx, owner.ID, issuer, sub, email); lerr != nil {
+					return lerr
+				}
+				owner.OIDCIssuer = issuer
+				owner.OIDCSubject = sub
+				if owner.Email == "" && email != "" {
+					owner.Email = email
+				}
+				user = owner
+				return nil
+			}
+			if !errors.Is(oerr, db.ErrNotFound) {
+				return oerr
+			}
+			// Fallback if DB has no local bootstrap owner yet: create verified owner row.
+			ownerRoleID, rerr := db.RoleIDByNameTx(ctx, tx, rbac.RoleOwner)
+			if rerr != nil {
+				return rerr
+			}
+			created, cerr := s.createOIDCUserTx(ctx, tx, issuer, sub, email, name, ownerRoleID)
+			if cerr != nil {
+				return cerr
+			}
+			user = created
+			return nil
+		}
+
+		// Non-owner auto-provisioning: only "admin" maps to admin; everything else
+		// (including unverified/spoofed "owner" claims) maps strictly to "user".
+		targetRole := rbac.RoleUser
+		if claimRole == rbac.RoleAdmin {
+			targetRole = rbac.RoleAdmin
+		}
+		roleID, rerr := db.RoleIDByNameTx(ctx, tx, targetRole)
+		if rerr != nil {
+			return rerr
+		}
+		created, cerr := s.createOIDCUserTx(ctx, tx, issuer, sub, email, name, roleID)
+		if cerr != nil {
+			return cerr
+		}
+		user = created
+		return nil
+	})
+	if err != nil {
+		return LoginResult{}, err
+	}
+
+	principal, err := s.PrincipalForUser(ctx, user)
+	if err != nil {
+		return LoginResult{}, err
+	}
+	token, csrf, expires, sid, err := s.NewSession(ctx, user.ID)
+	if err != nil {
+		return LoginResult{}, err
+	}
+	principal.SessionID = string(sid)
+	return LoginResult{
+		SessionToken: token, CSRFToken: csrf, ExpiresAt: expires,
+		Principal: principal, SessionID: sid,
+	}, nil
+}
+
+func (s *Service) createOIDCUserTx(ctx context.Context, tx *sql.Tx, issuer, sub, email, name string, roleID domain.RoleID) (domain.User, error) {
+	base := deriveOIDCUsername(email, name)
+	for attempt := 0; attempt < 25; attempt++ {
+		candidate := base
+		if attempt > 0 && attempt < 20 {
+			candidate = fmt.Sprintf("%s-%d", truncateStr(base, 26), attempt+1)
+		} else if attempt >= 20 {
+			candidate = fmt.Sprintf("%s-%s", truncateStr(base, 23), strings.ToLower(ids.RandomToken(4)))
+		}
+		u := domain.User{
+			ID:                 domain.UserID(ids.New(ids.User)),
+			Username:           candidate,
+			UsernameNormalized: db.NormalizeUsername(candidate),
+			Email:              email,
+			PasswordHash:       oidcOnlyPasswordMarker,
+			RoleID:             roleID,
+			Status:             "enabled",
+			OIDCIssuer:         issuer,
+			OIDCSubject:        sub,
+		}
+		if err := db.CreateUser(ctx, tx, u, s.defaultLimits); err != nil {
+			if db.IsUniqueViolation(err) {
+				// Retry only on username collision; if (oidc_issuer, oidc_subject) collided,
+				// bail out so the outer caller doesn't loop.
+				if strings.Contains(err.Error(), "oidc_subject") || strings.Contains(err.Error(), "users_oidc_identity") {
+					return domain.User{}, err
+				}
+				continue
+			}
+			return domain.User{}, err
+		}
+		return u, nil
+	}
+	return domain.User{}, ErrUsernameTaken
+}
+
+func oidcAppsContain(apps []string, target string) bool {
+	for _, a := range apps {
+		if strings.ToLower(strings.TrimSpace(a)) == target {
+			return true
+		}
+	}
+	return false
+}
+
+func deriveOIDCUsername(email, name string) string {
+	raw := ""
+	if at := strings.IndexByte(email, '@'); at > 0 {
+		raw = email[:at]
+	} else if strings.TrimSpace(name) != "" {
+		raw = name
+	}
+	cleaned := sanitizeUsername(raw)
+	if len(cleaned) < 3 {
+		if alt := sanitizeUsername(name); len(alt) >= 3 {
+			cleaned = alt
+		}
+	}
+	if len(cleaned) < 3 {
+		cleaned = "user"
+	}
+	return truncateStr(cleaned, 32)
+}
+
+func sanitizeUsername(s string) string {
+	s = strings.ToLower(strings.TrimSpace(s))
+	repl := strings.NewReplacer(
+		"ç", "c", "ğ", "g", "ı", "i", "İ", "i", "ö", "o", "ş", "s", "ü", "u",
+		" ", "-",
+	)
+	s = repl.Replace(s)
+	var b strings.Builder
+	b.Grow(len(s))
+	lastSep := true
+	for i := 0; i < len(s); i++ {
+		ch := s[i]
+		if (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') {
+			b.WriteByte(ch)
+			lastSep = false
+		} else if ch == '-' || ch == '_' || ch == '.' {
+			if !lastSep {
+				b.WriteByte(ch)
+				lastSep = true
+			}
+		}
+	}
+	return strings.Trim(b.String(), "-_.")
+}
+
+func truncateStr(s string, max int) string {
+	if len(s) <= max {
+		return s
+	}
+	return strings.TrimRight(s[:max], "-_.")
 }
 
 type attemptLimiter struct {

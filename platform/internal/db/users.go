@@ -15,31 +15,41 @@ import (
 // ErrNotFound is returned by every store lookup that finds no row.
 var ErrNotFound = errors.New("db: not found")
 
-const userCols = `id, username, username_normalized, email, password_hash, role_id, status, created_at, updated_at`
+const userCols = `id, username, username_normalized, email, password_hash, role_id, status, oidc_issuer, oidc_subject, created_at, updated_at`
 
 func scanUser(row interface{ Scan(...any) error }) (domain.User, error) {
 	var u domain.User
+	var oidcIssuer, oidcSubject sql.NullString
 	var created, updated int64
 	err := row.Scan(&u.ID, &u.Username, &u.UsernameNormalized, &u.Email, &u.PasswordHash,
-		&u.RoleID, &u.Status, &created, &updated)
+		&u.RoleID, &u.Status, &oidcIssuer, &oidcSubject, &created, &updated)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return u, ErrNotFound
 		}
 		return u, err
 	}
+	u.OIDCIssuer = oidcIssuer.String
+	u.OIDCSubject = oidcSubject.String
 	u.CreatedAt, u.UpdatedAt = MS(created), MS(updated)
 	return u, nil
+}
+
+func nullString(s string) any {
+	if s == "" {
+		return nil
+	}
+	return s
 }
 
 // CreateUser inserts a user and their limit overrides in one transaction.
 func CreateUser(ctx context.Context, tx DBTX, u domain.User, limits domain.UserLimits) error {
 	now := NowMS()
 	_, err := tx.ExecContext(ctx, `
-		INSERT INTO users (id, username, username_normalized, email, password_hash, role_id, status, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		INSERT INTO users (id, username, username_normalized, email, password_hash, role_id, status, oidc_issuer, oidc_subject, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		u.ID, u.Username, u.UsernameNormalized, u.Email, u.PasswordHash, u.RoleID,
-		orDefault(u.Status, "enabled"), now, now)
+		orDefault(u.Status, "enabled"), nullString(u.OIDCIssuer), nullString(u.OIDCSubject), now, now)
 	if err != nil {
 		return err
 	}
@@ -66,6 +76,68 @@ func (d *DB) UserByNormalizedUsername(ctx context.Context, normalized string) (d
 // UserByID fetches one user.
 func (d *DB) UserByID(ctx context.Context, id domain.UserID) (domain.User, error) {
 	return scanUser(d.SQL.QueryRowContext(ctx, `SELECT `+userCols+` FROM users WHERE id = ?`, id))
+}
+
+// UserByOIDC looks up a user linked to an external OIDC (issuer, subject) pair.
+func (d *DB) UserByOIDC(ctx context.Context, issuer, subject string) (domain.User, error) {
+	return UserByOIDCTx(ctx, d.SQL, issuer, subject)
+}
+
+// UserByOIDCTx is UserByOIDC inside a caller's transaction.
+func UserByOIDCTx(ctx context.Context, tx DBTX, issuer, subject string) (domain.User, error) {
+	return scanUser(tx.QueryRowContext(ctx,
+		`SELECT `+userCols+` FROM users WHERE oidc_issuer = ? AND oidc_subject = ?`, issuer, subject))
+}
+
+// FirstOwnerUserTx returns the earliest owner account in the database, used when
+// linking the verified single OIDC owner subject to the bootstrap owner row.
+func FirstOwnerUserTx(ctx context.Context, tx DBTX) (domain.User, error) {
+	return scanUser(tx.QueryRowContext(ctx, `
+		SELECT `+userCols+` FROM users
+		WHERE role_id = (SELECT id FROM roles WHERE name = ?)
+		ORDER BY created_at ASC, id ASC LIMIT 1`, rbac.RoleOwner))
+}
+
+// LinkUserOIDCTx binds an unlinked user row to an OIDC (issuer, subject) pair.
+// An already-linked account with a different subject is rejected atomically.
+func LinkUserOIDCTx(ctx context.Context, tx DBTX, userID domain.UserID, issuer, subject, email string) error {
+	res, err := tx.ExecContext(ctx, `
+		UPDATE users
+		SET oidc_issuer = ?,
+		    oidc_subject = ?,
+		    email = CASE WHEN email = '' AND ? <> '' THEN ? ELSE email END,
+		    updated_at = ?
+		WHERE id = ?
+		  AND (oidc_issuer IS NULL OR (oidc_issuer = ? AND oidc_subject = ?))`,
+		issuer, subject, email, email, NowMS(), userID, issuer, subject)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// UpdateUserEmailTx updates a user's email when non-empty and different.
+func UpdateUserEmailTx(ctx context.Context, tx DBTX, userID domain.UserID, email string) error {
+	if email == "" {
+		return nil
+	}
+	_, err := tx.ExecContext(ctx,
+		`UPDATE users SET email = ?, updated_at = ? WHERE id = ? AND email <> ?`,
+		email, NowMS(), userID, email)
+	return err
+}
+
+// RoleIDByNameTx resolves a role name to its id inside a caller's transaction.
+func RoleIDByNameTx(ctx context.Context, tx DBTX, name string) (domain.RoleID, error) {
+	var id string
+	err := tx.QueryRowContext(ctx, `SELECT id FROM roles WHERE name = ?`, name).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", ErrNotFound
+	}
+	return domain.RoleID(id), err
 }
 
 // PermissionsForRole returns the role's permission keys.

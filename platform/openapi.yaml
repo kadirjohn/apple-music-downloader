@@ -735,6 +735,19 @@ paths:
         "200": { description: "OK" }
         "401": { description: "No valid session" }
         "403": { description: "Permission, rights or CSRF refusal" }
+  "/auth/oidc/start":
+    get:
+      summary: "Start OIDC Authorization Code + PKCE login redirect"
+      security: []
+      responses:
+        "302": { description: "Redirect to OIDC identity provider" }
+        "404": { description: "OIDC is not enabled" }
+  "/auth/providers":
+    get:
+      summary: "Public auth provider availability (OIDC enabled flag and label)"
+      security: []
+      responses:
+        "200": { description: "OK" }
   "/auth/password/change":
     post:
       summary: "Change password and revoke other sessions"

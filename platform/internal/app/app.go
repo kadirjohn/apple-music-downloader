@@ -92,10 +92,31 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	}
 
 	authSvc := auth.NewService(d, cfg.SessionTTL, log)
+	authSvc.SetDefaultLimits(domain.UserLimits{
+		DailyRequestLimit: cfg.DefaultUserDailyLimit,
+		MaxActiveRequests: cfg.DefaultUserActiveLimit,
+		MaxBatchTracks:    cfg.DefaultBatchMaxTracks,
+	})
 	if ok, err := authSvc.Bootstrap(ctx, cfg.BootstrapOwnerUser, cfg.BootstrapOwnerPassword); err != nil {
 		return nil, fmt.Errorf("bootstrap owner: %w", err)
 	} else if ok {
 		log.Info("bootstrap owner created")
+	}
+
+	var oidcClient *auth.OIDCClient
+	if cfg.OIDCEnabled {
+		oidcClient, err = auth.NewOIDCClient(auth.OIDCConfig{
+			Issuer:       cfg.OIDCIssuer,
+			ClientID:     cfg.OIDCClientID,
+			ClientSecret: cfg.OIDCClientSecret,
+			RedirectURL:  cfg.OIDCRedirectURL,
+			Label:        cfg.OIDCLabel,
+			OwnerSubFile: cfg.OIDCOwnerSubFile,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("configure oidc: %w", err)
+		}
+		log.Info("oidc sso enabled", "issuer", oidcClient.Issuer(), "client_id", cfg.OIDCClientID)
 	}
 
 	staging, err := ephemeral.NewStore(cfg.TmpDir, cfg.MaxStagingBytes, cfg.MaxStagingFileBytes)
@@ -355,7 +376,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	catalogSvc.LibraryEnabled = func() bool { return cfg.LibraryEnabled }
 	catalogSvc.Importer = engineImporter
 	apiServer := api.NewServer(api.Server{
-		DB: d, Auth: authSvc, Catalog: catalogSvc, Artwork: artwork.NewService(d, nil), Requests: reqSvc,
+		DB: d, Auth: authSvc, OIDC: oidcClient, Catalog: catalogSvc, Artwork: artwork.NewService(d, nil), Requests: reqSvc,
 		Grants: grantSvc, Fallback: fallbackSvc, Events: eventStore, Hub: hub,
 		Maintenance: maintSvc, Metrics: metrics.NewService(d), Limits: limitEngine,
 		Backups: backupSvc, Staging: staging, AMDL: amdlClient, Log: log, Now: utcNow,

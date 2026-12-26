@@ -7,8 +7,14 @@ export interface InvitePreview {
   expires_at: string
 }
 
+export interface AuthProviders {
+  oidcEnabled: boolean
+  oidcLabel: string
+}
+
 export const authApi = {
   me: () => api.get<MeResponse>('/auth/me'),
+  providers: () => api.get<AuthProviders>('/auth/providers'),
   login: (username: string, password: string) => api.post<{ csrf_token: string; user: MeResponse['user'] }>('/auth/login', { username, password }),
   logout: () => api.post<void>('/auth/logout'),
   changePassword: (current_password: string, new_password: string) =>

@@ -76,6 +76,8 @@
   line-height: 1;
   letter-spacing: -0.025em;
   color: var(--text);
+  user-select: none;
+  -webkit-user-drag: none;
 }
 .brand.capsule {
   padding: 0 18px 0 16px;
@@ -106,6 +108,8 @@
   padding: 0 11px 0 10px;
   color: var(--text);
   will-change: transform, width;
+  user-select: none;
+  -webkit-user-drag: none;
 }
 .brand-site:hover {
   text-decoration: none;
@@ -118,6 +122,13 @@
   overflow: hidden;
   filter: blur(var(--brand-content-blur, 0px));
   opacity: var(--brand-content-opacity, 1);
+  user-select: none;
+  -webkit-user-drag: none;
+}
+.brand-cluster a,
+.brand-cluster a *,
+a[data-glass-host] {
+  -webkit-user-drag: none;
 }
 .amdl-theme-icon {
   display: block;

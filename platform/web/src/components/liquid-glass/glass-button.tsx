@@ -20,7 +20,7 @@
 // and @ui-sdk/react. COPY VERBATIM. MIT.
 
 import { Button } from '@ui-sdk/react/button'
-import { Children, cloneElement, type ComponentProps, type ReactElement, type ReactNode } from 'react'
+import { Children, cloneElement, type ComponentProps, type DragEvent as ReactDragEvent, type ReactElement, type ReactNode } from 'react'
 
 import type { GlassTempo } from './engine'
 import { GlassLayer, GlassSwap, type GlassMaterial } from './glass-layer'
@@ -83,7 +83,7 @@ export function GlassButton({
   // (the stylesheet's order, not the class order, would otherwise decide which one wins).
   const own = asChild ? `${(Children.only(children) as ReactElement<{ className?: string }>).props.className ?? ''} ${className}` : className
   const corners = /(^|\s)!?rounded-/.test(own) ? '' : 'rounded-full'
-  const classes = `inline-flex shrink-0 cursor-pointer items-center justify-center ${corners} font-semibold whitespace-nowrap select-none outline-none focus-visible:ring-2 focus-visible:ring-[#3291FF] focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-40 aria-disabled:opacity-40 [&_svg]:shrink-0 ${sizes[size]} ${fallback[material]}`
+  const classes = `inline-flex shrink-0 cursor-pointer items-center justify-center ${corners} font-semibold whitespace-nowrap select-none [-webkit-user-drag:none] outline-none focus-visible:ring-2 focus-visible:ring-[#3291FF] focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-40 aria-disabled:opacity-40 [&_svg]:shrink-0 ${sizes[size]} ${fallback[material]}`
   // (A tint of yours, how much or its colour, is that of `liquid`.)
   const glass = useGlassSurface(surface, tint === undefined && !own.includes('--glass-tint') ? DEFAULT_SURFACE : 'liquid')
   // The glass layer must be the host's first child.
@@ -97,10 +97,23 @@ export function GlassButton({
     </>
   )
   if (asChild) {
-    const child = Children.only(children) as ReactElement<{ className?: string; children?: ReactNode }>
+    const child = Children.only(children) as ReactElement<{ className?: string; children?: ReactNode; draggable?: boolean; onDragStart?: (e: ReactDragEvent) => void }>
     return cloneElement(
       child,
-      { ...rest, 'data-glass-host': '', 'data-glass-tempo': tempo, className: `${classes} ${child.props.className ?? ''} ${className}` } as Record<string, unknown>,
+      {
+        ...rest,
+        draggable: child.props.draggable ?? false,
+        onDragStart:
+          child.props.draggable === true
+            ? child.props.onDragStart
+            : (e: ReactDragEvent) => {
+                child.props.onDragStart?.(e)
+                e.preventDefault()
+              },
+        'data-glass-host': '',
+        'data-glass-tempo': tempo,
+        className: `${classes} ${child.props.className ?? ''} ${className}`,
+      } as Record<string, unknown>,
       content(child.props.children),
     )
   }

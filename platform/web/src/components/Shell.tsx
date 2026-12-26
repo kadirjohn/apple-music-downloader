@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useSyncExternalStore, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useSyncExternalStore, type DragEvent, type MouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { GlassLayer, followGlass } from '@/components/liquid-glass/glass-layer'
 import { GlassToaster } from '@/components/liquid-glass/glass-toast'
@@ -45,6 +45,51 @@ export function Shell({ home, bar, tabbar, children }: { home: string; bar: Reac
   const clusterRef = useRef<HTMLDivElement>(null)
   const appleRef = useRef<HTMLAnchorElement>(null)
   const siteRef = useRef<HTMLAnchorElement>(null)
+  const brandDragRef = useRef<{ dragged: boolean; cleanup?: () => void }>({ dragged: false })
+
+  useEffect(() => () => brandDragRef.current.cleanup?.(), [])
+
+  const onBrandPointerDown = (e: ReactPointerEvent<HTMLAnchorElement>) => {
+    if (e.button !== 0) return
+    brandDragRef.current.cleanup?.()
+    const startX = e.clientX
+    const startY = e.clientY
+    const pointerId = e.pointerId
+    brandDragRef.current.dragged = false
+    const onMove = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointerId) return
+      if (Math.hypot(ev.clientX - startX, ev.clientY - startY) > 6) {
+        brandDragRef.current.dragged = true
+      }
+    }
+    const onEnd = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointerId) return
+      cleanup()
+    }
+    const cleanup = () => {
+      window.removeEventListener('pointermove', onMove, true)
+      window.removeEventListener('pointerup', onEnd, true)
+      window.removeEventListener('pointercancel', onEnd, true)
+      brandDragRef.current.cleanup = undefined
+    }
+    brandDragRef.current.cleanup = cleanup
+    window.addEventListener('pointermove', onMove, { passive: true, capture: true })
+    window.addEventListener('pointerup', onEnd, { passive: true, capture: true })
+    window.addEventListener('pointercancel', onEnd, { passive: true, capture: true })
+  }
+
+  const onBrandClick = (e: MouseEvent<HTMLAnchorElement>) => {
+    if (brandDragRef.current.dragged) {
+      e.preventDefault()
+      brandDragRef.current.dragged = false
+      return
+    }
+    requestHomeReset()
+  }
+
+  const preventNativeDrag = (e: DragEvent<HTMLAnchorElement>) => {
+    e.preventDefault()
+  }
 
   // Every page starts at its top, in its own light.
   useEffect(() => {
@@ -75,7 +120,12 @@ export function Shell({ home, bar, tabbar, children }: { home: string; bar: Reac
     let startAt = 0
     const DURATION = 860
 
-    const setCohere = (px: number) => {
+    const setCohere = (px: number | null) => {
+      if (px === null) {
+        delete apple.dataset.glassCohere
+        delete site.dataset.glassCohere
+        return
+      }
       const val = String(Math.round(px))
       apple.dataset.glassCohere = val
       site.dataset.glassCohere = val
@@ -112,14 +162,14 @@ export function Shell({ home, bar, tabbar, children }: { home: string; bar: Reac
       site.style.setProperty('--brand-content-blur', `${((1 - reveal) * 5).toFixed(2)}px`)
       site.style.setProperty('--brand-content-opacity', reveal.toFixed(3))
 
-      // Subtle native-grade COHESION meniscus (14px max) that thins cleanly as the gap opens.
+      // Subtle native-grade COHESION meniscus (14px max) that thins down to native cohesion as the gap opens.
       if (p < 0.48) {
         setCohere(14)
       } else if (p < 0.72) {
         const k = 1 - (p - 0.48) / 0.24
         setCohere(14 * k * k)
       } else {
-        setCohere(0)
+        setCohere(null)
       }
 
       followGlass(cluster)
@@ -134,7 +184,7 @@ export function Shell({ home, bar, tabbar, children }: { home: string; bar: Reac
         site.style.width = ''
         site.style.removeProperty('--brand-content-blur')
         site.style.removeProperty('--brand-content-opacity')
-        setCohere(0)
+        setCohere(null)
         apple.dispatchEvent(new Event('glass-measure'))
         site.dispatchEvent(new Event('glass-measure'))
         finishSiteBrandSplit()
@@ -152,7 +202,7 @@ export function Shell({ home, bar, tabbar, children }: { home: string; bar: Reac
       site.style.width = ''
       site.style.removeProperty('--brand-content-blur')
       site.style.removeProperty('--brand-content-opacity')
-      setCohere(0)
+      setCohere(null)
     }
   }, [brandPhase])
 
@@ -167,11 +217,13 @@ export function Shell({ home, bar, tabbar, children }: { home: string; bar: Reac
           <Link
             ref={appleRef}
             to={home}
-            onClick={requestHomeReset}
+            draggable={false}
+            onPointerDown={onBrandPointerDown}
+            onClick={onBrandClick}
+            onDragStart={preventNativeDrag}
             className="brand capsule"
             aria-label="music.kadirca ana sayfa"
             data-glass-host=""
-            data-glass-cohere="0"
             data-glass-cohere-max="16"
           >
             <GlassLayer surface="hybrid" />
@@ -184,11 +236,13 @@ export function Shell({ home, bar, tabbar, children }: { home: string; bar: Reac
             <Link
               ref={siteRef}
               to={home}
-              onClick={requestHomeReset}
+              draggable={false}
+              onPointerDown={onBrandPointerDown}
+              onClick={onBrandClick}
+              onDragStart={preventNativeDrag}
               className="capsule brand-site"
               aria-label="music.kadirca.com"
               data-glass-host=""
-              data-glass-cohere="0"
               data-glass-cohere-max="16"
             >
               <GlassLayer surface="hybrid" slack={{ x: 160, y: 0 }} />

@@ -4,6 +4,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { GuestError, guestApi, guestMessage, type GuestTrack } from '../api/guest'
 import { Button } from '../components/Button'
 import { BrandEmblem } from '../components/BrandMark'
+import { revealSiteBrand } from '../components/brandSession'
 import { Cover, Equalizer, setAmbience } from '../components/Cover'
 import { IconAlert, IconCheck, IconPaste, IconSearch } from '../components/icons'
 import { transition } from '../components/theme'
@@ -81,6 +82,7 @@ export function PublicHome() {
 
   function submit(e: FormEvent) {
     e.preventDefault()
+    revealSiteBrand()
     // The search stays out of the address: it is this tab's business, not the history's.
     void runSearch(query)
   }
@@ -90,6 +92,7 @@ export function PublicHome() {
     const text = await navigator.clipboard?.readText().catch(() => '')
     if (text?.trim()) {
       setQuery(text.trim())
+      revealSiteBrand()
       void runSearch(text)
     } else inputRef.current?.focus()
   }
@@ -202,22 +205,13 @@ export function PublicHome() {
 }
 
 /**
- * What the page does, shown once: a single sleeve that fills with colour as a file does, then rests.
- * Responsive placement is handled purely in CSS so crossing a breakpoint never alters hook order.
+ * Landing emblem card: clean solid crimson without a water-fill animation on load.
+ * Water-fill progress stays reserved for active track downloads.
  */
 function Sleeve() {
-  const [level, setLevel] = useState<number | undefined>(0)
-  useEffect(() => {
-    const fill = window.setTimeout(() => setLevel(1), 350)
-    const rest = window.setTimeout(() => setLevel(undefined), 2600)
-    return () => {
-      window.clearTimeout(fill)
-      window.clearTimeout(rest)
-    }
-  }, [])
   return (
     <div className="hero-sleeves" aria-hidden="true">
-      <Cover title="" ink={<BrandEmblem size={204} animated />} level={level} className="hero-sleeve" />
+      <Cover title="" ink={<BrandEmblem size={204} animated />} className="hero-sleeve" />
     </div>
   )
 }

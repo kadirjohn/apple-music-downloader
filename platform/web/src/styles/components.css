@@ -40,8 +40,12 @@
   width: min(1180px, 100% - 2 * var(--gutter));
   margin: var(--bar-top) auto 0;
 }
-.topbar .brand {
+.topbar .brand-cluster {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
   margin-right: auto;
+  min-width: 0;
 }
 
 /* A capsule's shape, and its look until the glass draws (or for good without WebGL2). */
@@ -89,6 +93,57 @@
 .brand-wordmark {
   display: inline-block;
   font-feature-settings: 'cv01', 'cv02', 'ss01';
+}
+
+/* Second glass capsule that separates like a droplet to the right of Apple Music on first search. */
+.brand-site {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 15px 0 10px;
+  color: var(--text);
+  transform-origin: left center;
+  animation: brand-bud-out 560ms cubic-bezier(0.22, 1.18, 0.36, 1) both;
+}
+.brand-site:hover {
+  text-decoration: none;
+}
+.amdl-theme-icon {
+  display: block;
+  flex: none;
+  border-radius: 6px;
+}
+.brand-domain {
+  display: inline-block;
+  font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Inter Variable', system-ui, sans-serif;
+  font-size: 13.5px;
+  font-weight: 620;
+  font-stretch: condensed;
+  letter-spacing: -0.038em;
+  line-height: 1;
+  color: var(--text);
+  transform: scaleX(0.93);
+  transform-origin: left center;
+  white-space: nowrap;
+}
+@keyframes brand-bud-out {
+  0% {
+    opacity: 0;
+    transform: translateX(-46px) scale(0.72);
+  }
+  58% {
+    opacity: 1;
+    transform: translateX(3px) scale(1.02);
+  }
+  100% {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+}
+@media (max-width: 1023px) {
+  .brand-site {
+    display: none;
+  }
 }
 
 /* Brand mark choreography: plays once on load, settles cleanly, never loops while idle. */

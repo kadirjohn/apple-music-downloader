@@ -144,6 +144,79 @@ export function AppleLogo({ size = 19, className = '', ...rest }: Omit<SVGProps<
   )
 }
 
+/** Theme-adaptive small project icon matching amdl-favicon-light.svg / amdl-favicon-dark.svg. */
+export function BrandThemeIcon({
+  theme,
+  size = 24,
+  className = '',
+  ...rest
+}: Omit<SVGProps<SVGSVGElement>, 'width' | 'height'> & { theme: 'light' | 'dark'; size?: number }) {
+  const uid = useId().replace(/:/g, '')
+  const dark = theme === 'dark'
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 512 512"
+      className={`amdl-theme-icon ${className}`.trim()}
+      aria-hidden="true"
+      focusable="false"
+      {...rest}
+    >
+      <defs>
+        <linearGradient id={`${uid}-bg`} x1="8%" y1="0%" x2="92%" y2="100%">
+          <stop offset="0%" stopColor={dark ? '#231C20' : '#FFFFFF'} />
+          <stop offset="52%" stopColor={dark ? '#161115' : '#FAF7F8'} />
+          <stop offset="100%" stopColor={dark ? '#0E0B0D' : '#F0EAED'} />
+        </linearGradient>
+        <linearGradient id={`${uid}-f1`} x1="0%" y1="0%" x2="100%" y2="85%">
+          <stop offset="0%" stopColor={dark ? '#FFFFFF' : '#3A2D33'} />
+          <stop offset="100%" stopColor={dark ? '#F2ECEF' : '#261C21'} />
+        </linearGradient>
+        <linearGradient id={`${uid}-acc`} x1="0%" y1="0%" x2="100%" y2="85%">
+          <stop offset="0%" stopColor={dark ? '#FF7890' : '#FF6B84'} />
+          <stop offset="100%" stopColor={dark ? '#F93A5B' : '#F22D4F'} />
+        </linearGradient>
+        <linearGradient id={`${uid}-stem`} x1="0%" y1="0%" x2="100%" y2="0%">
+          <stop offset="0%" stopColor={dark ? '#FBF8F9' : '#33262C'} />
+          <stop offset="55%" stopColor={dark ? '#E6DDE1' : '#20171B'} />
+          <stop offset="100%" stopColor={dark ? '#C3B6BC' : '#110B0E'} />
+        </linearGradient>
+        <linearGradient id={`${uid}-disc`} x1="16%" y1="6%" x2="84%" y2="94%">
+          <stop offset="0%" stopColor={dark ? '#FFFFFF' : '#3A2D33'} />
+          <stop offset="55%" stopColor={dark ? '#EFE9EC' : '#22191D'} />
+          <stop offset="100%" stopColor={dark ? '#CCC0C6' : '#100A0D'} />
+        </linearGradient>
+        <linearGradient id={`${uid}-dish`} x1="16%" y1="10%" x2="84%" y2="90%">
+          <stop offset="0%" stopColor={dark ? '#BFB1B8' : '#0B0709'} />
+          <stop offset="52%" stopColor={dark ? '#E4DCE0' : '#1D1519'} />
+          <stop offset="100%" stopColor={dark ? '#FCF9FA' : '#3E3037'} />
+        </linearGradient>
+        <radialGradient id={`${uid}-dome`} cx="34%" cy="28%" r="68%">
+          <stop offset="0%" stopColor={dark ? '#FFB0BE' : '#FFA8B8'} />
+          <stop offset="32%" stopColor={dark ? '#FF6B85' : '#FF627D'} />
+          <stop offset="72%" stopColor={dark ? '#EC2245' : '#E81F42'} />
+          <stop offset="100%" stopColor={dark ? '#AD0C2A' : '#AB0C29'} />
+        </radialGradient>
+      </defs>
+      <path d={SQUIRCLE_PATH} fill={`url(#${uid}-bg)`} stroke={dark ? '#3B2F36' : '#DFD5DA'} strokeWidth="9" />
+      <path d="M 260.00,145.20 L 308.00,145.20 L 308.00,326.00 L 260.00,326.00 Z" fill={`url(#${uid}-stem)`} />
+      <path
+        d="M 320.00,195.63 A 12.50,12.50 0 0,1 328.70,183.72 L 389.89,164.18 A 7.88,7.88 0 0,1 400.08,172.88 L 399.17,178.84 A 12.50,12.50 0 0,1 390.63,188.85 L 331.43,207.84 A 8.75,8.75 0 0,1 320.00,199.50 Z"
+        fill={`url(#${uid}-acc)`}
+      />
+      <path
+        d="M 260.00,142.15 A 20.00,20.00 0 0,1 274.34,122.97 L 391.56,88.39 A 18.61,18.61 0 0,1 415.20,109.26 L 411.78,130.10 A 18.00,18.00 0 0,1 399.53,144.32 L 270.45,185.84 A 8.00,8.00 0 0,1 260.00,178.22 Z"
+        fill={`url(#${uid}-f1)`}
+      />
+      <circle cx="196" cy="326" r="112" fill={`url(#${uid}-disc)`} />
+      <circle cx="196" cy="326" r="78" fill={`url(#${uid}-dish)`} />
+      <circle cx="196" cy="326" r="44" fill={`url(#${uid}-dome)`} />
+      <circle cx="196" cy="326" r="17" fill={dark ? '#130E12' : '#F6F1F3'} />
+    </svg>
+  )
+}
+
 /** Full crimson superellipse app icon for navigation bars and auth gates. */
 export function BrandIcon({ size = 30, animated = false, className = '', ...rest }: BrandProps) {
   const uid = useId().replace(/:/g, '')

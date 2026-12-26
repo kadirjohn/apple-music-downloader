@@ -10,14 +10,6 @@ import { GlassNav, type NavItem } from './GlassNav'
 import { IconAlert, IconDevice, IconDownload, IconLogout, IconSearch, IconSliders, IconTelegram } from './icons'
 import { PHONE, Shell, ThemeButton, useMedia } from './Shell'
 
-const TITLES: [prefix: string, title: string][] = [
-  ['/requests', 'Taleplerim'],
-  ['/device', 'Bu cihazda'],
-  ['/telegram', 'Telegram'],
-  ['/admin', 'Yönetim'],
-  ['/account', 'Hesap'],
-]
-
 /** The shell for members. On a phone the sections move from the bar to the thumb. */
 export function Layout() {
   const { user, logout } = useAuth()
@@ -29,7 +21,7 @@ export function Layout() {
   const isAdmin = Boolean(user?.is_admin)
 
   useEffect(() => {
-    document.title = `${TITLES.find(([p]) => pathname.startsWith(p))?.[1] ?? 'Ara'} · Music`
+    document.title = 'music.kadirca'
   }, [pathname])
 
   const items = useMemo<NavItem[]>(
@@ -65,7 +57,7 @@ export function Layout() {
                 icon={<IconLogout />}
                 aria-label="Çıkış yap"
                 title="Çıkış yap"
-                onClick={() => void logout().then(() => navigate('/login'))}
+                onClick={() => void logout().then(() => navigate('/'))}
               />
             </>
           }

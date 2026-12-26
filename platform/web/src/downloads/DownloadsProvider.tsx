@@ -383,6 +383,25 @@ export function DownloadsProvider({ backend, children }: { backend: Backend; chi
   return <Context.Provider value={value}>{children}</Context.Provider>
 }
 
+/** Fetch same-origin cover artwork once as a data URL so "Bu cihazda" shows art offline. */
+async function fetchArtworkDataUrl(url?: string): Promise<string | undefined> {
+  if (!url || !url.startsWith('/')) return undefined
+  try {
+    const res = await fetch(url, { credentials: 'same-origin' })
+    if (!res.ok) return undefined
+    const img = await res.blob()
+    if (!img.size || img.size > 350_000 || !img.type.startsWith('image/')) return undefined
+    return await new Promise<string | undefined>((resolve) => {
+      const reader = new FileReader()
+      reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : undefined)
+      reader.onerror = () => resolve(undefined)
+      reader.readAsDataURL(img)
+    })
+  } catch {
+    return undefined
+  }
+}
+
 /** Keep a copy in this browser. A failure is a sentence to show, never a lost download. */
 async function store(item: Remote | Download, blob: Blob, filename: string): Promise<string | undefined> {
   const revision = item.revision || 'member'
@@ -390,6 +409,7 @@ async function store(item: Remote | Download, blob: Blob, filename: string): Pro
     if (!(await estimateFits(blob.size))) {
       return `Tarayıcıda ${formatBytes(blob.size)} yer kalmadı; dosya yalnızca indirildi.`
     }
+    const artworkDataUrl = await fetchArtworkDataUrl(item.artworkUrl)
     await save(
       {
         key: deviceKey(item.trackId, item.profileId, revision),
@@ -400,6 +420,8 @@ async function store(item: Remote | Download, blob: Blob, filename: string): Pro
         artist: item.artist,
         album: item.album,
         format: item.format ?? filename.split('.').pop()?.toUpperCase(),
+        artworkDataUrl,
+        artworkUrl: item.artworkUrl,
         mime: blob.type,
         filename,
         bytes: blob.size,

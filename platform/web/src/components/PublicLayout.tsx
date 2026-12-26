@@ -20,7 +20,7 @@ export function PublicLayout() {
   const { pathname } = useLocation()
 
   useEffect(() => {
-    document.title = pathname === '/public/device' ? 'Bu cihazda · Music' : 'Keep it offline · Music'
+    document.title = 'music.kadirca'
   }, [pathname])
 
   return (

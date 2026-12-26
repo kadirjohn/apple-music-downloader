@@ -1,11 +1,12 @@
-import { useEffect, useSyncExternalStore, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useSyncExternalStore, type ReactNode } from 'react'
 import { Link, useLocation } from 'react-router-dom'
-import { GlassLayer } from '@/components/liquid-glass/glass-layer'
+import { GlassLayer, followGlass } from '@/components/liquid-glass/glass-layer'
 import { GlassToaster } from '@/components/liquid-glass/glass-toast'
 import { DownloadDock } from '../downloads/DownloadDock'
 import { MiniPlayer, usePlayer } from '../player/player'
 import { Button } from './Button'
-import { AppleLogo } from './BrandMark'
+import { AppleLogo, BrandThemeIcon } from './BrandMark'
+import { useSiteBrandSplit } from './brandSession'
 import { ConfirmHost } from './confirm'
 import { setAmbience } from './Cover'
 import { IconMoon, IconSun } from './icons'
@@ -28,12 +29,20 @@ export const PHONE = '(max-width: 760px)'
 export function Shell({ home, bar, tabbar, children }: { home: string; bar: ReactNode; tabbar?: ReactNode; children: ReactNode }) {
   const { pathname } = useLocation()
   const { current } = usePlayer()
+  const theme = useTheme()
+  const brandSplit = useSiteBrandSplit()
+  const clusterRef = useRef<HTMLDivElement>(null)
 
   // Every page starts at its top, in its own light.
   useEffect(() => {
     window.scrollTo(0, 0)
     setAmbience(null)
   }, [pathname])
+
+  // Track the splitting site capsule frame-by-frame so WebGL2 cohesion draws the liquid bridge.
+  useLayoutEffect(() => {
+    if (brandSplit > 0 && clusterRef.current) followGlass(clusterRef.current)
+  }, [brandSplit])
 
   return (
     <div className={`app ${tabbar ? 'has-tabbar' : ''} ${current ? 'has-player' : ''}`}>
@@ -42,13 +51,22 @@ export function Shell({ home, bar, tabbar, children }: { home: string; bar: Reac
       </a>
       <div className="ambience" aria-hidden="true" />
       <header className="topbar pub-header">
-        <Link to={home} className="brand capsule" aria-label="Music ana sayfa" data-glass-host="">
-          <GlassLayer surface="hybrid" />
-          <span className="brand-mark">
-            <AppleLogo size={19} />
-          </span>
-          <span className="brand-wordmark" translate="no">Music</span>
-        </Link>
+        <div className="brand-cluster" ref={clusterRef}>
+          <Link to={home} className="brand capsule" aria-label="music.kadirca ana sayfa" data-glass-host="">
+            <GlassLayer surface="hybrid" pulse={brandSplit} />
+            <span className="brand-mark">
+              <AppleLogo size={19} />
+            </span>
+            <span className="brand-wordmark" translate="no">Music</span>
+          </Link>
+          {brandSplit > 0 && (
+            <Link to={home} className="capsule brand-site" aria-label="music.kadirca.com" data-glass-host="">
+              <GlassLayer surface="hybrid" />
+              <BrandThemeIcon theme={theme} size={24} />
+              <span className="brand-domain" translate="no">music.kadirca.com</span>
+            </Link>
+          )}
+        </div>
         {bar}
       </header>
       <main className="main" id="main" tabIndex={-1}>

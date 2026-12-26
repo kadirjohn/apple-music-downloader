@@ -7,15 +7,28 @@ import { formatBytes, roughly } from '../components/ui'
 import type { Wanted } from './backends'
 import { useDownloads, type Download } from './DownloadsProvider'
 
-/** A ring that closes as the file arrives. The amount is a style, so the glass label around
- *  it does not animate its text on every step. */
+/**
+ * A ring that closes smoothly as the file arrives. Reads progress via an object ref or
+ * directly from DownloadsProvider (see LiveRing) so GlassSwap never sees a changing
+ * primitive prop and never re-blurs or remounts the circle on every percentage tick.
+ */
 export function Ring({ progress }: { progress?: number }) {
+  const unknown = progress === undefined
+  const clamped = unknown ? 0.25 : Math.min(1, Math.max(0.02, progress))
   return (
-    <svg className={progress === undefined ? 'ring is-unknown' : 'ring'} viewBox="0 0 20 20" aria-hidden="true" style={{ '--p': progress ?? 0.25 } as CSSProperties}>
-      <circle cx="10" cy="10" r="8" />
-      <circle cx="10" cy="10" r="8" pathLength="1" />
+    <svg className={unknown ? 'ring is-unknown' : 'ring'} viewBox="0 0 20 20" aria-hidden="true" style={{ '--p': clamped } as CSSProperties}>
+      <circle cx="10" cy="10" r="7.5" />
+      <circle cx="10" cy="10" r="7.5" pathLength="1" />
     </svg>
   )
+}
+
+/** Live-updating progress ring whose props stay stable across ticks so GlassSwap never re-blurs it. */
+function LiveRing({ trackId, mode }: { trackId: string; mode: 'preparing' | 'receiving' }) {
+  const { forTrack } = useDownloads()
+  const d = forTrack(trackId)
+  const p = d && (mode === 'receiving' || (mode === 'preparing' && d.progress !== undefined && d.progress > 0)) ? d.progress : undefined
+  return <Ring progress={p} />
 }
 
 const LABEL: Record<Download['stage'], string> = {
@@ -120,20 +133,19 @@ function useAction(wanted: Wanted | null) {
     else void start(wanted)
   }
 
+  // Keep the button label stable per stage so GlassSwap plays its blur morph once on
+  // stage transitions instead of continuously re-blurring on every percentage tick.
   let label = isAsking ? 'İsteniyor' : d ? LABEL[d.stage] : copy ? 'Cihazdan indir' : 'İndir'
   if (d?.stage === 'preparing') {
-    const pct = d.progress !== undefined && d.progress > 0 ? ` %${Math.round(d.progress * 100)}` : ''
-    label = d.progressStage === 'downloading' ? `İndiriliyor${pct}` : `Hazırlanıyor${pct}`
-  } else if (d?.stage === 'receiving' && d.progress !== undefined) {
-    label = `İniyor %${Math.round(d.progress * 100)}`
+    label = d.progressStage === 'downloading' ? 'İndiriliyor' : 'Hazırlanıyor'
   }
 
   const icon = isAsking ? (
     <Ring />
-  ) : d?.stage === 'receiving' ? (
-    <Ring progress={d.progress} />
-  ) : d?.stage === 'preparing' && d.progress !== undefined && d.progress > 0 ? (
-    <Ring progress={d.progress} />
+  ) : d?.stage === 'receiving' && wanted ? (
+    <LiveRing trackId={wanted.trackId} mode="receiving" />
+  ) : d?.stage === 'preparing' && wanted && d.progress !== undefined && d.progress > 0 ? (
+    <LiveRing trackId={wanted.trackId} mode="preparing" />
   ) : waiting ? (
     <Equalizer />
   ) : d?.stage === 'done' ? (

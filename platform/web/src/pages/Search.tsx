@@ -4,6 +4,7 @@ import { ApiError, type RequestSnapshot, type SearchResult } from '../api/client
 import { catalogApi, requestsApi } from '../api/endpoints'
 import { useRequestsChanged } from '../api/live'
 import { Button } from '../components/Button'
+import { revealSiteBrand } from '../components/brandSession'
 import { Cover, Equalizer } from '../components/Cover'
 import { IconSearch } from '../components/icons'
 import { Empty, ErrorBanner, StateBadge, TrackListSkeleton, clockDuration, roughly, tagLabel } from '../components/ui'
@@ -34,6 +35,7 @@ export function webChoice(track: SearchResult, profileId?: string): Wanted | nul
     artist: track.artist,
     album: track.album,
     format: profile.actual_container?.toUpperCase(),
+    artworkUrl: track.artwork_url,
     bytes: profile.bytes || undefined,
   }
 }
@@ -84,6 +86,7 @@ export function Search() {
     e.preventDefault()
     const text = query.trim()
     if (!text) return
+    revealSiteBrand()
     if (!/^(https?:\/\/|trk_)/.test(text)) {
       setParams({ q: text })
       return

@@ -23,6 +23,7 @@ export function wantedOf(track: GuestTrack): Wanted | null {
     artist: track.artist,
     album: track.album,
     format: profile.format ?? profile.display_name,
+    artworkUrl: track.artwork_url,
   }
 }
 

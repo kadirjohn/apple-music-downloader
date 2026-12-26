@@ -24,6 +24,38 @@ const BLOBS = 'blobs'
 /** Per-file ceiling for the browser copy. Bigger files still download to the device. */
 export const MAX_DEVICE_BYTES = 512 * 1024 * 1024
 
+const CACHE_LIMIT_KEY = 'amdl-device-cache-limit'
+
+/** User-selectable browser cache limits (0 = follow the browser's own quota). */
+export const CACHE_LIMIT_PRESETS = [
+  { bytes: 256 * 1024 * 1024, label: '256 MB' },
+  { bytes: 512 * 1024 * 1024, label: '512 MB' },
+  { bytes: 1024 * 1024 * 1024, label: '1 GB' },
+  { bytes: 2 * 1024 * 1024 * 1024, label: '2 GB' },
+  { bytes: 0, label: 'Otomatik' },
+] as const
+
+export function getCacheLimit(): number {
+  try {
+    const raw = localStorage.getItem(CACHE_LIMIT_KEY)
+    if (!raw) return 0
+    const n = Number(raw)
+    return Number.isFinite(n) && n >= 0 ? n : 0
+  } catch {
+    return 0
+  }
+}
+
+export function setCacheLimit(bytes: number): void {
+  try {
+    if (bytes <= 0) localStorage.removeItem(CACHE_LIMIT_KEY)
+    else localStorage.setItem(CACHE_LIMIT_KEY, String(bytes))
+  } catch {
+    /* ignore restricted storage */
+  }
+  broadcast()
+}
+
 export interface DeviceFileMeta {
   /** `trackId:profileId:revision` — the only identity a local copy has. */
   key: string
@@ -34,6 +66,10 @@ export interface DeviceFileMeta {
   artist: string
   album?: string
   format?: string
+  /** Inline cover stored at download time so "Bu cihazda" shows album art offline too. */
+  artworkDataUrl?: string
+  /** Same-origin artwork endpoint fallback when online. */
+  artworkUrl?: string
   mime: string
   filename: string
   bytes: number
@@ -125,6 +161,16 @@ function mapError(err: DOMException | null): DeviceStorageError {
  * handle `quota` from `save` too.
  */
 export async function estimateFits(bytes: number): Promise<boolean> {
+  const customLimit = getCacheLimit()
+  if (customLimit > 0) {
+    try {
+      const existing = await list()
+      const used = existing.reduce((sum, f) => sum + (f.bytes || 0), 0)
+      if (used + bytes > customLimit) return false
+    } catch {
+      /* fall through to browser estimate */
+    }
+  }
   if (typeof navigator === 'undefined' || !navigator.storage?.estimate) return true
   try {
     const { quota, usage } = await navigator.storage.estimate()

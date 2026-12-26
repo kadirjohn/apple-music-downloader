@@ -121,7 +121,7 @@ export function MiniPlayer() {
   return (
     <section className="player" aria-label="Oynatıcı" data-glass-host="">
       <GlassLayer surface="hybrid" swell={false} floating />
-      <Cover title={current.title} />
+      <Cover title={current.title} src={current.artworkDataUrl || current.artworkUrl} />
       <div className="now">
         <div className="line">
           <strong className="truncate">{current.title}</strong>

@@ -12,6 +12,8 @@ export interface Wanted {
   artist: string
   album?: string
   format?: string
+  /** Same-origin artwork endpoint, used to persist an offline cover in IndexedDB. */
+  artworkUrl?: string
   /** The server's opaque version of the file. Members are not given one. */
   revision?: string
   /** The file's size, once it has been prepared. */
@@ -56,6 +58,7 @@ function fromGuest(r: GuestRequest): Remote {
     artist: r.artist ?? '',
     album: r.album,
     format: r.profile,
+    artworkUrl: `/api/platform/v1/guest/tracks/${encodeURIComponent(r.track_id)}/artwork`,
     phase:
       r.state === 'processing'
         ? 'preparing'
@@ -80,6 +83,7 @@ export function fromMember(r: RequestSnapshot): Remote {
     profileId: r.profile_id ?? '',
     title: r.title ?? 'Parça',
     artist: r.artist ?? '',
+    artworkUrl: `/api/platform/v1/catalog/tracks/${encodeURIComponent(r.track_id)}/artwork`,
     phase: reachable
       ? 'ready'
       : r.state === 'processing'

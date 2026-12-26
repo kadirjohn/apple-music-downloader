@@ -25,16 +25,26 @@ export function PublicHome() {
   const abortRef = useRef<AbortController | null>(null)
   const downloads = useDownloads()
 
-  const runSearch = useCallback(async (raw: string) => {
+  const runSearch = useCallback(async (raw: string, waitForBrand?: Promise<void>) => {
     const q = raw.trim()
     if (!q) return
     abortRef.current?.abort()
     const controller = new AbortController()
     abortRef.current = controller
+    // Start the network search immediately in parallel, but let the first-search top-left
+    // bubble-split finish before collapsing the hero and revealing the music list.
+    const pending = guestApi.search(q, controller.signal)
+    // Suppress unhandledrejection if the fetch settles before waitForBrand finishes;
+    // the original rejection is still handled by `await pending` below.
+    pending.catch(() => undefined)
+    if (waitForBrand) {
+      await waitForBrand
+      if (controller.signal.aborted) return
+    }
     setSearching(true)
     setError('')
     try {
-      const res = await guestApi.search(q, controller.signal)
+      const res = await pending
       if (controller.signal.aborted) return
       setResults(res.results)
       // A pasted link already says which song it is; asking for another press would be a
@@ -82,9 +92,10 @@ export function PublicHome() {
 
   function submit(e: FormEvent) {
     e.preventDefault()
-    revealSiteBrand()
+    if (!query.trim()) return
+    const wait = revealSiteBrand()
     // The search stays out of the address: it is this tab's business, not the history's.
-    void runSearch(query)
+    void runSearch(query, wait)
   }
 
   async function paste() {
@@ -92,8 +103,8 @@ export function PublicHome() {
     const text = await navigator.clipboard?.readText().catch(() => '')
     if (text?.trim()) {
       setQuery(text.trim())
-      revealSiteBrand()
-      void runSearch(text)
+      const wait = revealSiteBrand()
+      void runSearch(text, wait)
     } else inputRef.current?.focus()
   }
 

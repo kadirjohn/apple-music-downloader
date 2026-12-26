@@ -86,15 +86,19 @@ export function Search() {
     e.preventDefault()
     const text = query.trim()
     if (!text) return
-    revealSiteBrand()
+    const wait = revealSiteBrand()
     if (!/^(https?:\/\/|trk_)/.test(text)) {
+      await wait
       setParams({ q: text })
       return
     }
+    const pending = catalogApi.resolve(text)
+    pending.catch(() => undefined)
+    await wait
     setSearching(true)
     setError('')
     try {
-      const res = await catalogApi.resolve(text)
+      const res = await pending
       if (res.track_id) navigate(`/tracks/${res.track_id}`)
       else setError(res.message ?? 'Bu bağlantı katalogdaki bir parçayla eşleşmiyor.')
     } catch {

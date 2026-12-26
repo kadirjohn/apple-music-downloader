@@ -3835,7 +3835,12 @@ function createEngine(): GlassEngine | null {
       const found: { b: Melt; gap: number; k: number; join: number }[] = []
       for (const b of pool) {
         if (b === a) continue
-        const soft = cohesionSoftness(Math.min(a.rest, b.rest))
+        const customA = (a.host as HTMLElement).dataset?.glassCohere
+        const customB = (b.host as HTMLElement).dataset?.glassCohere
+        const soft =
+          customA !== undefined && customB !== undefined
+            ? clamp(Math.min(Number(customA) || 0, Number(customB) || 0), 0, 44)
+            : cohesionSoftness(Math.min(a.rest, b.rest))
         if (soft <= 0) continue
         const gap = Math.max(Math.abs(b.x - a.x) - a.hx - b.hx, Math.abs(b.y - a.y) - a.hy - b.hy)
         // (Most pairs of a page are nowhere near each other: the page is asked about the others only.)

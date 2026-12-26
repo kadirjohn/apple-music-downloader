@@ -7,7 +7,7 @@ import { PlayerProvider } from '../player/player'
 import { Button } from './Button'
 import { GlassNav, type NavItem } from './GlassNav'
 import { IconDevice, IconSearch } from './icons'
-import { Shell, ThemeButton } from './Shell'
+import { PHONE, Shell, ThemeButton, useMedia } from './Shell'
 
 const NAV: NavItem[] = [
   { to: '/public', label: 'Ara', icon: <IconSearch size={17} />, end: true },
@@ -18,6 +18,7 @@ const NAV: NavItem[] = [
 export function PublicLayout() {
   const { user } = useAuth()
   const { pathname } = useLocation()
+  const phone = useMedia(PHONE)
 
   useEffect(() => {
     document.title = 'music.kadirca'
@@ -30,7 +31,7 @@ export function PublicLayout() {
           home="/public"
           bar={
             <div className="pub-nav">
-              <GlassNav items={NAV} label="Site" />
+              <GlassNav items={NAV} label="Site" iconOnly={phone} />
               <ThemeButton />
               {/* Always in reach: it is the way out of the visitor's side. */}
               <Button variant="glass" size="lg" asChild>

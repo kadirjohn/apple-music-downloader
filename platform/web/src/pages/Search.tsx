@@ -5,9 +5,10 @@ import { catalogApi, requestsApi } from '../api/endpoints'
 import type { LiveCatalogSong } from '../api/guest'
 import { useRequestsChanged } from '../api/live'
 import { Button } from '../components/Button'
+import { BrandEmblem } from '../components/BrandMark'
 import { revealSiteBrand, useHomeResetSignal } from '../components/brandSession'
 import { Cover, Equalizer } from '../components/Cover'
-import { IconSearch, IconShazam } from '../components/icons'
+import { IconPaste, IconSearch, IconShazam } from '../components/icons'
 import { RecognizePanel, traitBadges } from '../components/RecognizePanel'
 import { SearchSuggestions } from '../components/SearchSuggestions'
 import { Empty, ErrorBanner, StateBadge, TrackListSkeleton, clockDuration, roughly, tagLabel } from '../components/ui'
@@ -56,6 +57,10 @@ export function Search() {
     initialResetRef.current = homeReset
     setQuery('')
     setResults(null)
+    setLiveResults([])
+    setSuggestions([])
+    setSuggestIdx(-1)
+    setRecognizeOpen(false)
     setError('')
     setSearching(false)
     setParams({}, { replace: true })
@@ -201,44 +206,106 @@ export function Search() {
     }
   }
 
-  return (
-    <div className="stack">
-      <h1>Ara</h1>
+  async function paste() {
+    const text = await navigator.clipboard?.readText().catch(() => '')
+    const trimmed = text?.trim()
+    if (!trimmed) {
+      inputRef.current?.focus()
+      return
+    }
+    setQuery(trimmed)
+    const wait = revealSiteBrand()
+    if (!/^(https?:\/\/|trk_)/.test(trimmed)) {
+      await wait
+      setParams({ q: trimmed })
+      return
+    }
+    const pending = catalogApi.resolve(trimmed)
+    pending.catch(() => undefined)
+    await wait
+    setSearching(true)
+    setError('')
+    try {
+      const res = await pending
+      if (res.track_id) navigate(`/tracks/${res.track_id}`)
+      else setError(res.message ?? 'Bu bağlantı katalogdaki bir parçayla eşleşmiyor.')
+    } catch {
+      setError('Bağlantı çözümlenemedi.')
+    } finally {
+      setSearching(false)
+    }
+  }
 
-      <div className="search-wrap">
-        <form className="search-bar" role="search" onSubmit={(e) => void submit(e)}>
-          <span className="glyph">{searching ? <Equalizer /> : <IconSearch size={20} />}</span>
-          <input
-            ref={inputRef}
-            type="search"
-            enterKeyHint="search"
-            placeholder={phone ? 'Parça ya da bağlantı' : 'Parça, sanatçı, söz, bağlantı, ISRC ya da #etiket'}
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            onFocus={() => setFocused(true)}
-            onBlur={() => setFocused(false)}
-            onKeyDown={onInputKeyDown}
-            aria-label="Arama"
-            autoComplete="off"
-            autoCapitalize="none"
-            spellCheck={false}
-          />
-          <Button
-            variant="ghost"
-            iconOnly
-            icon={<IconShazam size={18} />}
-            aria-label="Şarkı tanı (Shazam)"
-            title="Şarkı tanı (Shazam)"
-            onClick={() => {
-              void revealSiteBrand()
-              setRecognizeOpen((v) => !v)
-            }}
-          />
-          <Button variant="primary" size="lg" type="submit" disabled={!query.trim() || searching}>
-            Ara
-          </Button>
-        </form>
-        {focused && <SearchSuggestions items={suggestions} activeIndex={suggestIdx} onPick={pickSuggestion} />}
+  const isLink = /^(https?:\/\/|trk_)/i.test(query.trim())
+  const searched = Boolean(q) || searching || results !== null || liveResults.length > 0 || recognizeOpen || error !== ''
+
+  return (
+    <>
+      <div className={`hero ${searched ? 'is-searching' : ''}`}>
+        <div className="hero-copy">
+          <h1>Keep it offline</h1>
+          {!searched && (
+            <p className="lede">Apple Music'te ara, bağlantı yapıştır ya da şarkı dinlet</p>
+          )}
+          <div className="search-wrap">
+            <form className={`search-bar ${isLink ? 'is-link' : ''}`} role="search" onSubmit={(e) => void submit(e)}>
+              <span className="glyph">{searching ? <Equalizer /> : <IconSearch size={20} />}</span>
+              <input
+                ref={inputRef}
+                type="search"
+                enterKeyHint="search"
+                placeholder={phone ? 'Parça ya da bağlantı' : 'Parça, sanatçı, söz, bağlantı, ISRC ya da #etiket'}
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                onFocus={() => setFocused(true)}
+                onBlur={() => setFocused(false)}
+                onKeyDown={onInputKeyDown}
+                aria-label="Arama"
+                autoComplete="off"
+                autoCapitalize="none"
+                spellCheck={false}
+              />
+              {!query && (
+                <Button variant="ghost" iconOnly icon={<IconPaste size={18} />} aria-label="Panodan yapıştır" title="Panodan yapıştır" onClick={() => void paste()} />
+              )}
+              <Button
+                variant="ghost"
+                iconOnly
+                icon={<IconShazam size={18} />}
+                aria-label="Şarkı tanı (Shazam)"
+                title="Şarkı tanı (Shazam)"
+                onClick={() => {
+                  void revealSiteBrand()
+                  setRecognizeOpen((v) => !v)
+                }}
+              />
+              <Button variant="primary" size="lg" type="submit" disabled={!query.trim() || searching}>
+                Ara
+              </Button>
+            </form>
+            {focused && <SearchSuggestions items={suggestions} activeIndex={suggestIdx} onPick={pickSuggestion} />}
+          </div>
+          {!searched && (
+            <div className="chips member-hero-chips" role="group" aria-label="Öneriler">
+              {SUGGESTIONS.map((s) => (
+                <Button
+                  key={s}
+                  size="sm"
+                  onClick={() => {
+                    void revealSiteBrand().then(() => setParams({ q: s }))
+                  }}
+                >
+                  {s}
+                </Button>
+              ))}
+            </div>
+          )}
+        </div>
+        {!searched && (
+          <div className="hero-sleeves" aria-hidden="true">
+            <Cover title="" ink={<BrandEmblem size={204} animated />} className="hero-sleeve" />
+          </div>
+        )}
       </div>
 
       {recognizeOpen && (
@@ -249,29 +316,32 @@ export function Search() {
         />
       )}
 
-      {error && <ErrorBanner message={error} />}
-
-      {!q && !recognizeOpen && (
-        <>
-          <div className="chips" role="group" aria-label="Öneriler">
-            {SUGGESTIONS.map((s) => (
-              <Button key={s} size="sm" onClick={() => setParams({ q: s })}>
-                {s}
-              </Button>
-            ))}
-          </div>
-          <InProgress />
-        </>
+      {error && (
+        <div className="search-col">
+          <ErrorBanner message={error} />
+        </div>
       )}
 
-      {q && searching && !results && liveResults.length === 0 && <TrackListSkeleton rows={5} />}
+      {!searched && (
+        <div className="member-below-hero">
+          <InProgress />
+        </div>
+      )}
+
+      {q && searching && !results && liveResults.length === 0 && (
+        <div className="search-col">
+          <TrackListSkeleton rows={5} />
+        </div>
+      )}
 
       {q && results && results.length === 0 && liveResults.length === 0 && !searching && !error && (
-        <Empty title="Sonuç bulunamadı" hint="Farklı bir ad deneyin, şarkı dinletin ya da parçanın Apple Music bağlantısını yapıştırın." />
+        <div className="search-col">
+          <Empty title="Sonuç bulunamadı" hint="Farklı bir ad deneyin, şarkı dinletin ya da parçanın Apple Music bağlantısını yapıştırın." />
+        </div>
       )}
 
       {q && results && (results.length > 0 || liveResults.length > 0) && (
-        <section aria-busy={searching}>
+        <section className="search-col" aria-busy={searching}>
           <p className="section-title">
             “{q}” için {results.length + liveResults.length} sonuç
           </p>
@@ -315,7 +385,7 @@ export function Search() {
           </div>
         </section>
       )}
-    </div>
+    </>
   )
 }
 

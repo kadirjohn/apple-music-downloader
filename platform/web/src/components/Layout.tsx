@@ -17,6 +17,7 @@ export function Layout() {
   const { pathname } = useLocation()
   const status = useStatus()
   const phone = useMedia(PHONE)
+  const compactNav = useMedia('(max-width: 1020px)')
   const icon = phone ? 21 : 17
   const isAdmin = Boolean(user?.is_admin)
 
@@ -45,7 +46,7 @@ export function Layout() {
           home="/"
           bar={
             <>
-              {!phone && <GlassNav items={items} label="Ana gezinme" />}
+              {!phone && <GlassNav items={items} label="Ana gezinme" iconOnly={compactNav} />}
               <ThemeButton />
               <Button variant="glass" size="lg" iconOnly asChild aria-label={`Hesap: ${user.username}`} title={user.username}>
                 <Link to="/account">{user.username.slice(0, 1).toLocaleUpperCase('tr')}</Link>

@@ -110,8 +110,16 @@ export function paintOptions(
   const walk = (el: Element) => {
     if (el instanceof HTMLCanvasElement || el.hasAttribute('data-glass-highlight')) return
     const st = getComputedStyle(el)
-    if (st.display === 'none' || st.visibility === 'hidden') return
+    if (st.display === 'none' || st.visibility === 'hidden' || st.opacity === '0') return
+    if (st.clipPath === 'inset(50%)') return
     const r = el.getBoundingClientRect()
+    if (
+      r.width <= 1 &&
+      r.height <= 1 &&
+      (st.overflow === 'hidden' || st.overflow === 'clip' || st.overflowX === 'hidden' || st.overflowX === 'clip')
+    ) {
+      return
+    }
     const x = r.left - o.left
     const y = r.top - o.top
     if (el instanceof SVGSVGElement) {

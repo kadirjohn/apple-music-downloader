@@ -282,13 +282,19 @@ export function PublicHome() {
       )}
 
       {error && (
-        <div className="banner err" role="alert" style={{ marginTop: 'var(--s-3)' }}>
-          <IconAlert size={18} />
-          <span>{error}</span>
+        <div className="search-col">
+          <div className="banner err" role="alert">
+            <IconAlert size={18} />
+            <span>{error}</span>
+          </div>
         </div>
       )}
 
-      {searching && !results && liveResults.length === 0 && <TrackListSkeleton rows={5} />}
+      {searching && !results && liveResults.length === 0 && (
+        <div className="search-col">
+          <TrackListSkeleton rows={5} />
+        </div>
+      )}
 
       {totalCount > 0 && (
         <div className={`pub-results ${track ? 'has-selection' : ''}`}>
@@ -376,7 +382,9 @@ export function PublicHome() {
       )}
 
       {results && totalCount === 0 && !searching && !error && !recognizeOpen && (
-        <Empty title="Parça bulunamadı" hint="Başka bir ad dene, şarkı dinlet ya da parçanın Apple Music bağlantısını yapıştır." />
+        <div className="search-col">
+          <Empty title="Parça bulunamadı" hint="Başka bir ad dene, şarkı dinlet ya da parçanın Apple Music bağlantısını yapıştır." />
+        </div>
       )}
     </>
   )

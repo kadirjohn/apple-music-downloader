@@ -144,12 +144,26 @@
 .hero.is-searching {
   grid-template-columns: minmax(0, 1fr);
   align-content: start;
-  max-width: none;
+  max-width: 780px;
+  margin-inline: auto;
   min-height: 0;
   padding: 0 0 var(--s-2);
 }
 .hero.is-searching .hero-copy {
   max-width: none;
+}
+.member-hero-chips {
+  margin-top: var(--s-3);
+}
+.member-below-hero {
+  width: 100%;
+  max-width: 1020px;
+  margin: var(--s-3) auto 0;
+}
+.search-col {
+  width: 100%;
+  max-width: 780px;
+  margin: var(--s-4) auto 0;
 }
 .hero h1 {
   font-size: clamp(38px, 5.6vw, 72px);
@@ -257,10 +271,13 @@
   grid-template-columns: minmax(0, 1fr);
   gap: var(--s-5);
   align-items: start;
-  margin-top: var(--s-4);
+  width: 100%;
+  max-width: 780px;
+  margin: var(--s-4) auto 0;
 }
 .pub-results.has-selection {
   grid-template-columns: minmax(0, 1fr) 360px;
+  max-width: 1040px;
 }
 .pub-list {
   display: grid;
@@ -486,6 +503,9 @@
   }
   .hero .search-bar {
     width: 100%;
+  }
+  .member-hero-chips {
+    justify-content: center;
   }
   .hero-sleeves {
     order: -1;
@@ -1138,11 +1158,15 @@
   --b2: 0.28;
   --b3: 0.28;
   --b4: 0.28;
+  width: 100%;
+  max-width: 540px;
   height: auto;
-  border-radius: 28px;
-  margin-top: var(--s-4);
-  margin-bottom: var(--s-4);
+  border-radius: 30px;
+  margin: var(--s-5) auto var(--s-4);
   animation: page-in 280ms var(--ease) backwards;
+}
+.recognize-panel.shazam-stage.is-matched {
+  max-width: 680px;
 }
 
 /* Clip internal ambient glow & sonar rings without putting overflow:hidden on [data-glass-host]. */
@@ -1226,11 +1250,11 @@
 
 .shazam-orb-wrap {
   position: relative;
-  width: 120px;
-  height: 120px;
+  width: 132px;
+  height: 132px;
   display: grid;
   place-items: center;
-  margin: 18px 0 12px;
+  margin: 22px 0 14px;
 }
 
 .shazam-halo {
@@ -1309,8 +1333,8 @@
 .shazam-orb {
   position: relative;
   z-index: 2;
-  width: 112px;
-  height: 112px;
+  width: 124px;
+  height: 124px;
   border-radius: 50%;
   border: 1px solid rgba(255, 255, 255, 0.34);
   background: linear-gradient(155deg, #32bdff 0%, #0d84ff 52%, #0058e6 100%);

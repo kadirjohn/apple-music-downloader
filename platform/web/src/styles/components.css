@@ -235,6 +235,11 @@ a[data-glass-host] {
   user-select: none;
   -webkit-user-drag: none;
 }
+.glass-nav.is-icon-only a {
+  width: 44px;
+  padding: 0;
+  justify-content: center;
+}
 .glass-nav a:hover {
   text-decoration: none;
 }
@@ -1236,11 +1241,7 @@ td .row {
     padding: 0;
     justify-content: center;
   }
-  .pub-nav .glass-nav a > span:last-child {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
+  .pub-nav .glass-nav a > span:not([data-glass-highlight]) {
+    display: none;
   }
 }

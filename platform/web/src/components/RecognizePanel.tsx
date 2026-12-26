@@ -523,7 +523,7 @@ export function RecognizePanel({
                   onClick={() => (active ? stopListening() : void startMic())}
                 >
                   <span className="shazam-orb-specular" aria-hidden="true" />
-                  <IconShazam size={46} strokeWidth={2.5} className="shazam-orb-mark" />
+                  <IconShazam size={60} strokeWidth={3} className="shazam-orb-mark" />
                 </button>
               </div>
 

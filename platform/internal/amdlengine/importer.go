@@ -130,7 +130,11 @@ func (i *Importer) ImportTrack(ctx context.Context, rawURL, storefront, trackID 
 	now := i.now()
 	var importedID domain.TrackID
 	created := false
-	err = i.DB.Tx(ctx, func(tx *sql.Tx) error {
+	// WriteTx, not Tx: the existence check below reads before the inserts write.
+	// Concurrent first imports of one song would otherwise all read inside a
+	// deferred transaction and every loser's write upgrade would fail with
+	// SQLITE_BUSY instead of waiting and finding the winner's row.
+	err = i.DB.WriteTx(ctx, func(tx *sql.Tx) error {
 		if existing, findErr := i.findExisting(ctx, tx, externalID, storefront); findErr == nil {
 			importedID = existing
 			return nil

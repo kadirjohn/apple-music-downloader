@@ -31,6 +31,9 @@ type Main struct {
 	// LibraryEnabled reports whether a local-library copy could exist. It is consulted
 	// only to describe availability; a guest never receives library bytes.
 	LibraryEnabled func() bool
+	// Importer is set only when the operator explicitly enables engine imports.
+	// Imported policies still need a separate allow_guest_download grant.
+	Importer catalog.RemoteImporter
 }
 
 // SQL exposes the platform handle for narrow reads.
@@ -63,7 +66,7 @@ func (m *Main) GuestGeneration(ctx context.Context) (int64, error) {
 // `allow_guest_download` is a separate column from `allowed_web` on purpose: widening
 // member access must never widen public access.
 const guestEligibilitySQL = `
-SELECT t.id, t.title, t.artist, t.album, t.duration_ms, t.status,
+SELECT t.id, t.title, t.artist, t.album, t.artwork_url, t.duration_ms, t.status,
        rp.id, rp.status, rp.allowed_web, rp.allow_guest_download,
        CASE WHEN rp.expires_at IS NOT NULL AND rp.expires_at <= ? THEN 1 ELSE 0 END AS expired,
        sm.id, sm.source_kind, sm.source_id, sm.source_revision,
@@ -78,6 +81,7 @@ WHERE t.id = ?`
 type describeRow struct {
 	trackID                              domain.TrackID
 	title, artist, album                 string
+	artworkURL                           string
 	durationMS                           sql.NullInt64
 	status                               string
 	policyID                             sql.NullString
@@ -101,7 +105,7 @@ func (m *Main) TrackCandidate(ctx context.Context, id domain.TrackID) (guest.Tra
 func (m *Main) describe(ctx context.Context, id domain.TrackID) (describeRow, error) {
 	var r describeRow
 	err := m.DB.SQL.QueryRowContext(ctx, guestEligibilitySQL, db.ToMS(m.now()), id).
-		Scan(&r.trackID, &r.title, &r.artist, &r.album, &r.durationMS, &r.status,
+		Scan(&r.trackID, &r.title, &r.artist, &r.album, &r.artworkURL, &r.durationMS, &r.status,
 			&r.policyID, &r.policyStatus, &r.allowedWeb, &r.allowGuest, &r.expired,
 			&r.mappingID, &r.sourceKind, &r.sourceID, &r.sourceRevision, &r.policyVersion,
 			&r.policyScope)
@@ -116,7 +120,7 @@ func (m *Main) describe(ctx context.Context, id domain.TrackID) (describeRow, er
 func (m *Main) candidateFor(ctx context.Context, r describeRow) (guest.TrackCandidate, error) {
 	c := guest.TrackCandidate{
 		TrackID: r.trackID, Title: r.title, Artist: r.artist, Album: r.album,
-		Status: r.status,
+		HasArtwork: strings.TrimSpace(r.artworkURL) != "", Status: r.status,
 	}
 	if r.durationMS.Valid {
 		c.DurationMS = r.durationMS.Int64
@@ -149,9 +153,8 @@ func (m *Main) candidateFor(ctx context.Context, r describeRow) (guest.TrackCand
 	c.SourceID = r.sourceID.String
 	c.SourceKind = r.sourceKind.String
 
-	// Pick the newest enabled profile the track has an asset for, else the first enabled
-	// profile at all (a not-yet-prepared track is still requestable).
-	prof, asset, err := m.pickProfile(ctx, c.TrackID)
+	// Pick the newest enabled profile compatible with the approved source.
+	prof, asset, err := m.pickProfile(ctx, c.TrackID, c.SourceID)
 	if err != nil {
 		return c, err
 	}
@@ -173,16 +176,13 @@ func (m *Main) candidateFor(ctx context.Context, r describeRow) (guest.TrackCand
 }
 
 // pickProfile chooses the profile a guest would receive and the asset backing it.
-func (m *Main) pickProfile(ctx context.Context, trackID domain.TrackID) (domain.QualityProfile, domain.Asset, error) {
-	profiles, err := m.DB.ListProfiles(ctx)
+func (m *Main) pickProfile(ctx context.Context, trackID domain.TrackID, sourceID string) (domain.QualityProfile, domain.Asset, error) {
+	profiles, err := m.DB.ListEnabledProfilesForSource(ctx, sourceID)
 	if err != nil {
 		return domain.QualityProfile{}, domain.Asset{}, err
 	}
 	var fallback domain.QualityProfile
 	for _, p := range profiles {
-		if !p.Enabled {
-			continue
-		}
 		if fallback.ID == "" {
 			fallback = p
 		}
@@ -211,10 +211,13 @@ const guestVisibleWhere = `
 		SELECT 1 FROM track_rights tr
 		JOIN rights_policies rp ON rp.id = tr.policy_id
 		JOIN source_mappings sm ON sm.id = tr.approved_source_mapping_id AND sm.track_id = t.id
+		JOIN quality_profiles qp ON qp.enabled = 1 AND (
+			qp.source_id = '' OR instr(',' || replace(qp.source_id, ' ', '') || ',',
+				',' || sm.source_id || ',') > 0
+		)
 		WHERE tr.track_id = t.id AND rp.status = 'approved' AND rp.allowed_web = 1
 		  AND rp.allow_guest_download = 1 AND (rp.expires_at IS NULL OR rp.expires_at > ?)
-	)
-	AND EXISTS (SELECT 1 FROM quality_profiles qp WHERE qp.enabled = 1)`
+	)`
 
 // SearchTracks implements guest.MainDB.
 //
@@ -243,17 +246,36 @@ func (m *Main) SearchTracks(ctx context.Context, query string, limit int) ([]gue
 		}
 		external := catalog.FormatAppleExternalID(link)
 		var trackID domain.TrackID
-		err = m.DB.SQL.QueryRowContext(ctx, `
-			SELECT m.track_id FROM source_mappings m
-			JOIN tracks t ON t.id = m.track_id
-			WHERE m.source_id = 'apple_music' AND m.source_kind = 'apple_music'
-			  AND m.external_id = ? AND (m.storefront_scope = '' OR m.storefront_scope = ?)
-			LIMIT 1`, external, link.Storefront).Scan(&trackID)
+		lookup := func() error {
+			return m.DB.SQL.QueryRowContext(ctx, `
+				SELECT m.track_id FROM source_mappings m
+				JOIN tracks t ON t.id = m.track_id
+				WHERE m.source_id = 'apple_music' AND m.source_kind = 'apple_music'
+				  AND m.external_id = ? AND (m.storefront_scope = '' OR m.storefront_scope = ?)
+				LIMIT 1`, external, link.Storefront).Scan(&trackID)
+		}
+		err = lookup()
+		if errors.Is(err, sql.ErrNoRows) && m.Importer != nil {
+			if _, importErr := m.Importer.ImportTrack(ctx, q, link.Storefront, link.TrackID); importErr != nil {
+				return nil, guest.KindURL, importErr
+			}
+			err = lookup()
+		}
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, guest.KindURL, nil
 		}
 		if err != nil {
 			return nil, guest.KindURL, err
+		}
+		if m.Importer != nil {
+			track, trackErr := m.DB.TrackByID(ctx, trackID)
+			if trackErr != nil {
+				return nil, guest.KindURL, trackErr
+			}
+			if strings.TrimSpace(track.ArtworkURL) == "" {
+				// Artwork backfill must not make an older, otherwise valid import vanish.
+				_, _ = m.Importer.ImportTrack(ctx, q, link.Storefront, link.TrackID)
+			}
 		}
 		row, derr := m.describe(ctx, trackID)
 		if derr != nil {
@@ -356,7 +378,7 @@ func (m *Main) AdmitGuest(ctx context.Context, in guest.GuestAdmission) (guest.G
 		return guest.GuestAdmissionResult{}, err
 	}
 	prof, err := m.DB.ProfileByID(ctx, in.ProfileID)
-	if err != nil || !prof.Enabled {
+	if err != nil || !prof.Enabled || !prof.SupportsSource(row.sourceID.String) {
 		return guest.GuestAdmissionResult{}, guest.ErrProfileDisabled
 	}
 	revision := row.sourceRevision.String

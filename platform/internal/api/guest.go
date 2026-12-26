@@ -615,6 +615,14 @@ func (s *Server) guestRequestDTO(ctx context.Context, req guest.Request) map[str
 	switch req.State {
 	case domain.GuestQueued:
 		if req.JobID != "" {
+			if prog, active := s.Progress.Get(req.JobID); active {
+				dto["state"] = "processing"
+				dto["progress"] = prog.Fraction
+				if prog.Stage != "" {
+					dto["progress_stage"] = prog.Stage
+				}
+				break
+			}
 			// QueuePosition already reports a 1-based scheduler position (queue.Position
 			// returns i+1), so adding another one made the only guest in an empty queue
 			// say "2nd". Report it as given.

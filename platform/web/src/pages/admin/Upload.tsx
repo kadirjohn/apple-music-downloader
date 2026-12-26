@@ -26,7 +26,7 @@ export function Upload() {
       .then((r) => setTracks(r.tracks))
       .catch((e) => setError(e instanceof ApiError ? e.message : 'Parça listesi yüklenemedi.'))
     adminApi
-      .storeProfiles()
+      .storeProfiles('upload')
       .then((r) => {
         const enabled = r.profiles.filter((p) => p.enabled)
         setProfiles(enabled as { profile_id: string; display_name: string; enabled: boolean }[])

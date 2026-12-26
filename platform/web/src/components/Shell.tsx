@@ -5,9 +5,10 @@ import { GlassToaster } from '@/components/liquid-glass/glass-toast'
 import { DownloadDock } from '../downloads/DownloadDock'
 import { MiniPlayer, usePlayer } from '../player/player'
 import { Button } from './Button'
+import { BrandIcon } from './BrandMark'
 import { ConfirmHost } from './confirm'
 import { setAmbience } from './Cover'
-import { IconMoon, IconMusic, IconSun } from './icons'
+import { IconMoon, IconSun } from './icons'
 import { toggleTheme, useTheme } from './theme'
 
 export function useMedia(query: string): boolean {
@@ -44,7 +45,7 @@ export function Shell({ home, bar, tabbar, children }: { home: string; bar: Reac
         <Link to={home} className="brand capsule" aria-label="AMDL ana sayfa" data-glass-host="">
           <GlassLayer surface="hybrid" />
           <span className="brand-mark">
-            <IconMusic size={17} />
+            <BrandIcon size={30} animated />
           </span>
           <span translate="no">AMDL</span>
         </Link>

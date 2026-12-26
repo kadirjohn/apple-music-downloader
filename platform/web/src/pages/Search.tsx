@@ -172,7 +172,7 @@ function Result({ track }: { track: SearchResult }) {
   return (
     <div className="track-item">
       <Link to={`/tracks/${track.track_id}`} className="track-row">
-        <Cover title={track.title} level={levelOf(downloads.forTrack(track.track_id), downloads.asking.has(track.track_id))} />
+        <Cover title={track.title} src={track.artwork_url} level={levelOf(downloads.forTrack(track.track_id), downloads.asking.has(track.track_id))} />
         <div className="meta">
           <div className="title">{track.title}</div>
           <div className="who">

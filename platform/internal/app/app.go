@@ -16,7 +16,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/kadirjohn/amdl-platform/internal/amdlengine"
 	"github.com/kadirjohn/amdl-platform/internal/api"
+	"github.com/kadirjohn/amdl-platform/internal/artwork"
 	"github.com/kadirjohn/amdl-platform/internal/auth"
 	"github.com/kadirjohn/amdl-platform/internal/backup"
 	"github.com/kadirjohn/amdl-platform/internal/cache"
@@ -149,6 +151,21 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	fixtureEnabled := cfg.FixtureProviderEnabled || cfg.Env != config.EnvProduction
 	uploadProvider := upload.New(staging)
 	provList := []providers.Provider{fixture.Guarded(fixtureEnabled), uploadProvider}
+	var engineImporter *amdlengine.Importer
+	if cfg.AMDLProviderEnabled {
+		engineClient, clientErr := amdlengine.NewClient(cfg.AMDLProviderURL, nil)
+		if clientErr != nil {
+			return nil, clientErr
+		}
+		engineProvider, providerErr := amdlengine.NewProvider(amdlengine.ProviderConfig{
+			Client: engineClient, LibraryRoot: cfg.AMDLProviderLibraryRoot,
+		})
+		if providerErr != nil {
+			return nil, providerErr
+		}
+		provList = append(provList, engineProvider)
+		engineImporter = amdlengine.NewImporter(d, engineClient, cfg.AMDLProviderGuestDownloads)
+	}
 	// The authorized-remote source is optional: it exists only when an operator names an
 	// origin they hold a license for.
 	if cfg.LicensedRemoteBaseURL != "" {
@@ -251,6 +268,9 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	// snapshot of member metadata can never contain a visitor's session or request.
 	guestSrc := &guestadapter.Main{DB: d, Now: utcNow,
 		LibraryEnabled: func() bool { return cfg.LibraryEnabled }}
+	if cfg.AMDLProviderGuestDownloads {
+		guestSrc.Importer = engineImporter
+	}
 	guestStore := guest.New(guestWS, guestSrc, utcNow)
 	guestPublisher := &guestadapter.GuestPublisher{
 		DB: d, Guests: guestStore, Root: guestRoot, MemberStaging: staging, Now: utcNow,
@@ -263,10 +283,11 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		},
 	}
 
+	progressTracker := queue.NewProgressTracker()
 	acq := &workers.AcquisitionWorker{
 		DB: d, Logger: log, Sched: sched, Providers: registry, Staging: staging,
 		Limits: limitEngine, Publishers: publishers, MaxFileBytes: cfg.MaxStagingFileBytes,
-		GuestPublisher: guestPublisher,
+		GuestPublisher: guestPublisher, Progress: progressTracker,
 		EphemeralTTL:   cfg.EphemeralReadyTTL, Events: emitter, Now: utcNow, Wake: wake,
 		Maintenance: func(ctx context.Context) (domain.MaintenanceMode, error) {
 			st, err := maintSvc.Current(ctx)
@@ -332,15 +353,16 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	}
 	catalogSvc := catalog.NewService(d)
 	catalogSvc.LibraryEnabled = func() bool { return cfg.LibraryEnabled }
+	catalogSvc.Importer = engineImporter
 	apiServer := api.NewServer(api.Server{
-		DB: d, Auth: authSvc, Catalog: catalogSvc, Requests: reqSvc,
+		DB: d, Auth: authSvc, Catalog: catalogSvc, Artwork: artwork.NewService(d, nil), Requests: reqSvc,
 		Grants: grantSvc, Fallback: fallbackSvc, Events: eventStore, Hub: hub,
 		Maintenance: maintSvc, Metrics: metrics.NewService(d), Limits: limitEngine,
 		Backups: backupSvc, Staging: staging, AMDL: amdlClient, Log: log, Now: utcNow,
 		WebDir: cfg.WebDir, SecureCookies: cfg.SecureCookies || cfg.IsProduction(),
 		WakeAcquisition: wakeFn, TelegramStore: tgStore, Vault: vault,
 		PublicBase: cfg.PublicBase(),
-		Guests:     guestStore, GuestMain: guestSrc, GuestFiles: guestPublisher,
+		Guests:     guestStore, GuestMain: guestSrc, GuestFiles: guestPublisher, Progress: progressTracker,
 		Ingest: &ingest.Service{DB: d, Staging: staging, MaxBytes: cfg.MaxStagingFileBytes, Now: utcNow},
 	})
 

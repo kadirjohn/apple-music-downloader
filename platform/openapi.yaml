@@ -771,6 +771,18 @@ paths:
         "200": { description: "OK" }
         "401": { description: "No valid session" }
         "403": { description: "Permission, rights or CSRF refusal" }
+  "/catalog/tracks/{track_id}/artwork":
+    get:
+      summary: "Same-origin authoritative album artwork (w=64..1200, default 640)"
+      security:
+        - session: []
+      responses:
+        "200": { description: "Verified JPEG, PNG or WebP image" }
+        "400": { description: "Invalid artwork width" }
+        "401": { description: "No valid session" }
+        "403": { description: "Permission refusal" }
+        "404": { description: "Track or artwork not found" }
+        "502": { description: "Apple artwork upstream unavailable or refused" }
   "/catalog/tracks/{track_id}/profiles":
     get:
       summary: "Quality profiles and permitted delivery modes"
@@ -808,6 +820,18 @@ paths:
         "403": { description: "Guest access is disabled" }
         "404": { description: "Unknown or not open to guests (never distinguished)" }
         "429": { description: "Shares the search rate limit" }
+  "/guest/tracks/{track_id}/artwork":
+    get:
+      summary: "Artwork only when the track passes the same guest eligibility check as search"
+      security:
+        - guest: []
+      responses:
+        "200": { description: "Verified JPEG, PNG or WebP image" }
+        "400": { description: "Invalid artwork width" }
+        "403": { description: "Guest access is disabled" }
+        "404": { description: "Unknown, ineligible or artwork-free track (never distinguished)" }
+        "429": { description: "Shares the search rate limit" }
+        "502": { description: "Apple artwork upstream unavailable or refused" }
   "/guest/requests":
     post:
       summary: "Admit one guest request (Idempotency-Key required)"

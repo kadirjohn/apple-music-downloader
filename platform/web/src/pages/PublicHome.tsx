@@ -3,8 +3,9 @@ import { flushSync } from 'react-dom'
 import { Link, useSearchParams } from 'react-router-dom'
 import { GuestError, guestApi, guestMessage, type GuestTrack } from '../api/guest'
 import { Button } from '../components/Button'
+import { BrandEmblem } from '../components/BrandMark'
 import { Cover, Equalizer, setAmbience } from '../components/Cover'
-import { IconAlert, IconCheck, IconMusic, IconPaste, IconSearch } from '../components/icons'
+import { IconAlert, IconCheck, IconPaste, IconSearch } from '../components/icons'
 import { PHONE, useMedia } from '../components/Shell'
 import { transition } from '../components/theme'
 import { Empty, TrackListSkeleton, clockDuration } from '../components/ui'
@@ -181,6 +182,7 @@ export function PublicHome() {
                 >
                   <Cover
                     title={r.title}
+                    src={r.artwork_url}
                     level={levelOf(downloads.forTrack(r.track_id), downloads.asking.has(r.track_id))}
                     name={leaving === r.track_id ? 'active-cover' : undefined}
                   />
@@ -240,7 +242,7 @@ function Sleeve() {
     <div className="hero-sleeves" aria-hidden="true">
       <span />
       <span />
-      <Cover title="" ink={<IconMusic size={112} />} level={level} className="hero-sleeve" />
+      <Cover title="" ink={<BrandEmblem size={204} animated />} level={level} className="hero-sleeve" />
     </div>
   )
 }

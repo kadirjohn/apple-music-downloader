@@ -79,10 +79,83 @@
   place-items: center;
   width: 30px;
   height: 30px;
-  border-radius: 9px;
-  background: linear-gradient(160deg, var(--accent-bright), var(--accent));
-  color: #fff;
   flex: none;
+}
+
+/* Brand mark choreography: plays once on load, settles cleanly, never loops while idle. */
+.amdl-brand {
+  display: block;
+  overflow: visible;
+}
+.amdl-brand .amdl-disc {
+  transform-origin: 200px 324px;
+}
+.amdl-brand .amdl-core {
+  transform-origin: 200px 324px;
+  transition: transform 280ms var(--ease);
+}
+.amdl-brand .amdl-stem {
+  transform-origin: 282px 324px;
+}
+.amdl-brand .amdl-wing {
+  transform-origin: 262px 146px;
+}
+.amdl-brand .amdl-bar {
+  transform-origin: 316px 190px;
+  transition: transform 280ms var(--ease);
+}
+.amdl-brand.is-animated .amdl-disc {
+  animation: amdl-disc-in 620ms cubic-bezier(0.22, 1, 0.36, 1) 40ms backwards;
+}
+.amdl-brand.is-animated .amdl-core {
+  animation: amdl-core-in 560ms cubic-bezier(0.34, 1.42, 0.64, 1) 180ms backwards;
+}
+.amdl-brand.is-animated .amdl-stem {
+  animation: amdl-stem-in 540ms cubic-bezier(0.22, 1, 0.36, 1) 140ms backwards;
+}
+.amdl-brand.is-animated .amdl-wing {
+  animation: amdl-wing-in 560ms cubic-bezier(0.22, 1, 0.36, 1) 240ms backwards;
+}
+.amdl-brand.is-animated .amdl-bar {
+  animation: amdl-bar-in 520ms cubic-bezier(0.22, 1, 0.36, 1) 340ms backwards;
+}
+.brand:hover .amdl-bar,
+.hero-sleeves:hover .amdl-bar {
+  transform: translate(8px, -2.5px);
+}
+.brand:hover .amdl-core,
+.hero-sleeves:hover .amdl-core {
+  transform: scale(1.06);
+}
+@keyframes amdl-disc-in {
+  from {
+    opacity: 0;
+    transform: scale(0.84);
+  }
+}
+@keyframes amdl-core-in {
+  from {
+    opacity: 0;
+    transform: scale(0.45);
+  }
+}
+@keyframes amdl-stem-in {
+  from {
+    opacity: 0;
+    transform: scaleY(0.18);
+  }
+}
+@keyframes amdl-wing-in {
+  from {
+    opacity: 0;
+    transform: translate(-20px, 8px) scale(0.92);
+  }
+}
+@keyframes amdl-bar-in {
+  from {
+    opacity: 0;
+    transform: translate(-26px, 8px) scaleX(0.65);
+  }
 }
 
 /* Links with one highlight that travels between them as a glass lens. */
@@ -104,12 +177,17 @@
   font-size: 14px;
   font-weight: 600;
   white-space: nowrap;
+  user-select: none;
+  -webkit-user-drag: none;
 }
 .glass-nav a:hover {
   text-decoration: none;
 }
 .glass-nav a[aria-current='page'] {
   color: var(--accent-text);
+}
+.glass-nav[data-glass-traveling] a[aria-current='page'] {
+  color: var(--text);
 }
 .glass-nav a > *:not([data-glass-highlight]) {
   position: relative;

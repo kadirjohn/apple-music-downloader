@@ -128,6 +128,7 @@ export interface SearchResult {
   title: string
   artist: string
   album?: string
+  artwork_url?: string
   duration_ms?: number
   tags: string[]
   available_profiles: ProfileAvailability[]

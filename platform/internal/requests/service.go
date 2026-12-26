@@ -213,7 +213,7 @@ func (s *Service) admitTx(ctx context.Context, tx *sql.Tx, in AdmissionRequest, 
 	if err != nil {
 		return ErrProfileUnavailable
 	}
-	if !profile.Enabled {
+	if !profile.Enabled || !profile.SupportsSource(mapping.SourceID) {
 		return ErrProfileUnavailable
 	}
 	_ = track

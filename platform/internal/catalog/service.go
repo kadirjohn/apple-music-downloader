@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"net/url"
 	"strings"
 	"time"
 
@@ -43,6 +44,7 @@ type SearchResult struct {
 	Title        string                `json:"title"`
 	Artist       string                `json:"artist"`
 	Album        string                `json:"album,omitempty"`
+	ArtworkURL   string                `json:"artwork_url,omitempty"`
 	DurationMS   int64                 `json:"duration_ms,omitempty"`
 	Tags         []string              `json:"tags"`
 	Profiles     []ProfileAvailability `json:"available_profiles"`
@@ -61,14 +63,22 @@ type TrackDetail struct {
 	FallbackAllowed bool                  `json:"fallback_allowed"`
 }
 
-// Service answers catalog queries. It never talks to a provider: resolution is
-// purely local, as the spec requires for identity lookups.
+// RemoteImporter resolves an Apple track link through the operator-configured
+// engine and creates its local catalog, source and rights rows. It is nil unless
+// the operator explicitly enables the engine integration.
+type RemoteImporter interface {
+	ImportTrack(ctx context.Context, rawURL, storefront, trackID string) (domain.TrackID, error)
+}
+
+// Service answers catalog queries. Local identity lookups stay local; only an
+// explicit engine integration may import a previously unmapped Apple track link.
 type Service struct {
 	DB  *db.DB
 	Now func() time.Time
 	// LibraryEnabled reports whether the process can serve the persistent local
 	// library. It is wired from the runtime configuration, not the database.
 	LibraryEnabled func() bool
+	Importer       RemoteImporter
 }
 
 // LibraryAvailable reports whether local-library retention can actually be served.
@@ -150,10 +160,34 @@ func (s *Service) tracksByISRC(ctx context.Context, isrc string, limit int) ([]d
 func (s *Service) trackForLink(ctx context.Context, link AppleLink) (domain.TrackID, error) {
 	external := FormatAppleExternalID(link)
 	m, err := s.DB.SourceMappingByExternal(ctx, "apple_music", "apple_music", external, link.Storefront)
+	if err == nil {
+		s.backfillArtwork(ctx, link, m.TrackID)
+		return m.TrackID, nil
+	}
+	if !errors.Is(err, db.ErrNotFound) || s.Importer == nil || link.TrackID == "" {
+		return "", err
+	}
+	if _, importErr := s.Importer.ImportTrack(ctx, link.CleanURL, link.Storefront, link.TrackID); importErr != nil {
+		return "", importErr
+	}
+	m, err = s.DB.SourceMappingByExternal(ctx, "apple_music", "apple_music", external, link.Storefront)
 	if err != nil {
 		return "", err
 	}
 	return m.TrackID, nil
+}
+
+// backfillArtwork is deliberately best-effort: an older import remains searchable
+// and downloadable when Apple or the engine is temporarily unavailable.
+func (s *Service) backfillArtwork(ctx context.Context, link AppleLink, trackID domain.TrackID) {
+	if s.Importer == nil || link.TrackID == "" {
+		return
+	}
+	track, err := s.DB.TrackByID(ctx, trackID)
+	if err != nil || strings.TrimSpace(track.ArtworkURL) != "" {
+		return
+	}
+	_, _ = s.Importer.ImportTrack(ctx, link.CleanURL, link.Storefront, link.TrackID)
 }
 
 // fts runs a safe FTS5 prefix query. User terms are quoted so no FTS operator can be
@@ -234,6 +268,9 @@ func (s *Service) byIDs(ctx context.Context, ids []domain.TrackID, limit int) ([
 func (s *Service) buildResult(ctx context.Context, t domain.Track) (SearchResult, error) {
 	res := SearchResult{TrackID: t.ID, Title: t.Title, Artist: t.Artist, Album: t.Album,
 		DurationMS: t.DurationMS, Tags: []string{}}
+	if strings.TrimSpace(t.ArtworkURL) != "" {
+		res.ArtworkURL = "/api/platform/v1/catalog/tracks/" + url.PathEscape(string(t.ID)) + "/artwork"
+	}
 	tags, err := s.DB.TagsForTrack(ctx, t.ID)
 	if err != nil {
 		return res, err
@@ -244,7 +281,11 @@ func (s *Service) buildResult(ctx context.Context, t domain.Track) (SearchResult
 	rights, err := s.DB.RightsForTrack(ctx, t.ID)
 	if err == nil {
 		res.SourceMapped = true
-		res.Profiles, err = s.profileAvailability(ctx, t.ID, rights.PolicyID)
+		mapping, mapErr := s.DB.SourceMappingByID(ctx, rights.ApprovedSourceMapping)
+		if mapErr != nil {
+			return res, mapErr
+		}
+		res.Profiles, err = s.profileAvailability(ctx, t.ID, rights.PolicyID, mapping.SourceID)
 		if err != nil {
 			return res, err
 		}
@@ -257,20 +298,17 @@ func (s *Service) buildResult(ctx context.Context, t domain.Track) (SearchResult
 	return res, nil
 }
 
-func (s *Service) profileAvailability(ctx context.Context, trackID domain.TrackID, policyID domain.RightsPolicyID) ([]ProfileAvailability, error) {
+func (s *Service) profileAvailability(ctx context.Context, trackID domain.TrackID, policyID domain.RightsPolicyID, sourceID string) ([]ProfileAvailability, error) {
 	policy, err := s.DB.RightsPolicyByID(ctx, policyID)
 	if err != nil {
 		return nil, err
 	}
-	profiles, err := s.DB.ListProfiles(ctx)
+	profiles, err := s.DB.ListEnabledProfilesForSource(ctx, sourceID)
 	if err != nil {
 		return nil, err
 	}
 	out := make([]ProfileAvailability, 0, len(profiles))
 	for _, p := range profiles {
-		if !p.Enabled {
-			continue
-		}
 		pa := ProfileAvailability{ProfileID: p.ID, DisplayName: p.DisplayName, Modes: []domain.DeliveryMode{}}
 		// The newest asset for this track+profile decides availability.
 		asset, err := s.DB.LatestAssetFor(ctx, trackID, p.ID)

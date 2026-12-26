@@ -33,6 +33,7 @@ export interface GuestTrack {
   title: string
   artist: string
   album?: string
+  artwork_url?: string
   duration_ms?: number
   profiles: GuestProfile[]
   /** Opaque local-copy key: track + profile + revision, never a title or a URL. */
@@ -48,7 +49,7 @@ export interface GuestSearchResult {
   message?: string
 }
 
-export type GuestState = 'queued' | 'ready' | 'expired' | 'failed' | 'cancelled'
+export type GuestState = 'queued' | 'processing' | 'ready' | 'expired' | 'failed' | 'cancelled'
 
 export interface GuestRequest {
   request_id: string
@@ -62,6 +63,10 @@ export interface GuestRequest {
   revision?: string
   queue_position?: number
   eta_seconds?: number
+  /** 0–1 live server-side acquisition progress while state is `processing`. */
+  progress?: number
+  /** Server-side preparation sub-stage: preparing | resolving | downloading | decrypting | packaging. */
+  progress_stage?: string
   created_at: string
   expires_at?: string
   expires_in_seconds?: number

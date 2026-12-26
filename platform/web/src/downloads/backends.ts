@@ -25,6 +25,9 @@ export interface Remote extends Wanted {
   phase: 'queued' | 'preparing' | 'ready' | 'failed' | 'gone'
   position?: number
   etaSeconds?: number
+  /** 0–1 live server-side acquisition progress while `phase` is `preparing`. */
+  progress?: number
+  progressStage?: string
   expiresInSeconds?: number
   sha256?: string
 }
@@ -53,9 +56,16 @@ function fromGuest(r: GuestRequest): Remote {
     artist: r.artist ?? '',
     album: r.album,
     format: r.profile,
-    phase: r.state === 'queued' || r.state === 'ready' || r.state === 'failed' ? r.state : 'gone',
+    phase:
+      r.state === 'processing'
+        ? 'preparing'
+        : r.state === 'queued' || r.state === 'ready' || r.state === 'failed'
+          ? r.state
+          : 'gone',
     position: r.queue_position,
     etaSeconds: r.eta_seconds,
+    progress: r.progress,
+    progressStage: r.progress_stage,
     expiresInSeconds: r.expires_in_seconds,
     bytes: r.file?.bytes,
     sha256: r.file?.sha256,
@@ -90,7 +100,7 @@ export const guestBackend: Backend = {
   create: async (w, key) => fromGuest(await guestApi.create(w.trackId, w.profileId, key)),
   cancel: guestApi.cancel,
   grant: guestApi.grant,
-  pollMs: 3000,
+  pollMs: 1000,
 }
 
 export const memberBackend: Backend = {

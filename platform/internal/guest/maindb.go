@@ -61,6 +61,7 @@ type TrackCandidate struct {
 	Title         string
 	Artist        string
 	Album         string
+	HasArtwork    bool
 	DurationMS    int64
 	Status        string
 	PolicyID      domain.RightsPolicyID

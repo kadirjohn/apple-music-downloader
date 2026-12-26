@@ -8,7 +8,7 @@ import { IconShare, IconX } from '../components/icons'
 import { Toggle } from '../components/Toggle'
 import { Empty, clockDuration, formatBytes } from '../components/ui'
 import type { Wanted } from '../downloads/backends'
-import { DownloadButton, DownloadNote, levelOf } from '../downloads/DownloadButton'
+import { DownloadButton, DownloadNote, GlassProgressBar, levelOf } from '../downloads/DownloadButton'
 import { useDownloads } from '../downloads/DownloadsProvider'
 import { shareTrack } from '../share'
 
@@ -64,7 +64,7 @@ export function TrackPanel({
         if (e.key === 'Escape') onClose?.()
       }}
     >
-      <Cover title={track.title} level={levelOf(item, downloads.asking.has(track.track_id))} name={coverName} />
+      <Cover title={track.title} src={track.artwork_url} level={levelOf(item, downloads.asking.has(track.track_id))} name={coverName} />
       <div style={{ minWidth: 0 }}>
         <Heading>{track.title}</Heading>
         <div className="who">{track.artist}</div>
@@ -89,6 +89,7 @@ export function TrackPanel({
           }
         />
       </div>
+      <GlassProgressBar wanted={wanted} />
       <DownloadNote wanted={wanted} />
       <div className="toggle-row">
         <Toggle

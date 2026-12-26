@@ -1,4 +1,5 @@
 import { useEffect, type CSSProperties } from 'react'
+import { GlassLayer } from '@/components/liquid-glass/glass-layer'
 import { Button } from '../components/Button'
 import { Equalizer } from '../components/Cover'
 import { IconCheck, IconDownload, IconX } from '../components/icons'
@@ -26,20 +27,60 @@ const LABEL: Record<Download['stage'], string> = {
   failed: 'Yeniden dene',
 }
 
+function stageText(stage?: string): string {
+  switch (stage) {
+    case 'resolving':
+      return 'Apple Music bağlantısı kuruluyor'
+    case 'downloading':
+      return 'Apple Music’ten indiriliyor'
+    case 'decrypting':
+      return 'Ses çözülüyor'
+    case 'packaging':
+      return 'Dosya paketleniyor'
+    default:
+      return 'Sunucuda hazırlanıyor'
+  }
+}
+
+/** Combined 0–1 progress across server acquisition (0–0.72) and browser transfer (0.72–1). */
+export function overallProgress(d: Download | undefined): number | undefined {
+  if (!d) return undefined
+  switch (d.stage) {
+    case 'preparing':
+      return d.progress !== undefined ? Math.min(0.72, Math.max(0.03, d.progress * 0.72)) : undefined
+    case 'ready':
+      return 0.74
+    case 'receiving':
+      return d.progress !== undefined ? 0.74 + 0.26 * Math.min(1, Math.max(0, d.progress)) : 0.82
+    case 'done':
+      return 1
+    default:
+      return undefined
+  }
+}
+
 /** What stands under the button while something is happening, or nothing. */
 export function progressLine(d: Download | undefined): string {
   if (!d) return ''
   switch (d.stage) {
-    case 'queued':
-    case 'preparing': {
+    case 'queued': {
       const ahead = (d.position ?? 1) - 1
-      const place = d.stage === 'preparing' ? 'Hazırlanıyor' : ahead > 0 ? `Önünde ${ahead} parça var` : 'Birazdan başlıyor'
+      const place = ahead > 0 ? `Sırada · önünde ${ahead} parça var` : 'Sırada · birazdan başlıyor'
       return d.etaSeconds ? `${place} · yaklaşık ${roughly(d.etaSeconds)}` : `${place}, hazır olunca kendiliğinden iner`
     }
+    case 'preparing': {
+      const what = stageText(d.progressStage)
+      if (d.progress !== undefined && d.progress > 0) {
+        return `${what} · %${Math.round(d.progress * 100)}`
+      }
+      return d.etaSeconds ? `${what} · yaklaşık ${roughly(d.etaSeconds)}` : what
+    }
     case 'ready':
-      return d.expiresInSeconds ? `Hazır · ${roughly(d.expiresInSeconds)} içinde alınmalı` : 'Hazır'
-    case 'receiving':
-      return d.received ? `${formatBytes(d.received)}${d.bytes ? ` / ${formatBytes(d.bytes)}` : ''}` : 'Başlıyor'
+      return d.expiresInSeconds ? `Hazır · ${roughly(d.expiresInSeconds)} içinde alınmalı` : 'Hazır · cihaza aktarılıyor'
+    case 'receiving': {
+      const pct = d.progress !== undefined ? ` · %${Math.round(d.progress * 100)}` : ''
+      return d.received ? `Cihaza iniyor · ${formatBytes(d.received)}${d.bytes ? ` / ${formatBytes(d.bytes)}` : ''}${pct}` : 'Cihaza aktarılıyor'
+    }
     case 'done':
       return d.note ?? 'İndirilenlere kaydedildi'
     case 'failed':
@@ -52,13 +93,13 @@ export function levelOf(d: Download | undefined, asking = false): number | undef
   if (!d) return asking ? 0 : undefined
   switch (d.stage) {
     case 'queued':
-      return 0.06
+      return 0.05
     case 'preparing':
-      return 0.14
+      return 0.08 + 0.56 * (d.progress ?? 0.12)
     case 'ready':
-      return 0.2
+      return 0.68
     case 'receiving':
-      return 0.2 + 0.8 * (d.progress ?? 0.3)
+      return 0.68 + 0.32 * (d.progress ?? 0.35)
     default:
       return undefined
   }
@@ -79,10 +120,19 @@ function useAction(wanted: Wanted | null) {
     else void start(wanted)
   }
 
-  const label = isAsking ? 'İsteniyor' : d ? LABEL[d.stage] : copy ? 'Cihazdan indir' : 'İndir'
+  let label = isAsking ? 'İsteniyor' : d ? LABEL[d.stage] : copy ? 'Cihazdan indir' : 'İndir'
+  if (d?.stage === 'preparing') {
+    const pct = d.progress !== undefined && d.progress > 0 ? ` %${Math.round(d.progress * 100)}` : ''
+    label = d.progressStage === 'downloading' ? `İndiriliyor${pct}` : `Hazırlanıyor${pct}`
+  } else if (d?.stage === 'receiving' && d.progress !== undefined) {
+    label = `İniyor %${Math.round(d.progress * 100)}`
+  }
+
   const icon = isAsking ? (
     <Ring />
   ) : d?.stage === 'receiving' ? (
+    <Ring progress={d.progress} />
+  ) : d?.stage === 'preparing' && d.progress !== undefined && d.progress > 0 ? (
     <Ring progress={d.progress} />
   ) : waiting ? (
     <Equalizer />
@@ -92,6 +142,49 @@ function useAction(wanted: Wanted | null) {
     <IconDownload />
   )
   return { d, waiting, press, label, icon }
+}
+
+const PROGRESS_OPTICS = { pointerLight: false }
+
+/** Liquid Glass progress meter shown while a track is queued, preparing, or transferring. */
+export function GlassProgressBar({ wanted }: { wanted: Wanted | null }) {
+  const { forTrack, asking } = useDownloads()
+  const d = wanted ? forTrack(wanted.trackId) : undefined
+  const isAsking = wanted !== null && asking.has(wanted.trackId)
+  const active = isAsking || (d !== undefined && (d.stage === 'queued' || d.stage === 'preparing' || d.stage === 'ready' || d.stage === 'receiving'))
+  if (!active) return null
+
+  const pctValue = d?.stage === 'preparing' || d?.stage === 'receiving' ? overallProgress(d) : d?.stage === 'ready' ? 0.74 : undefined
+  const indeterminate = pctValue === undefined
+  const pct = indeterminate ? 0 : Math.round(pctValue * 100)
+  const badge = isAsking
+    ? 'İsteniyor'
+    : d?.stage === 'queued'
+      ? 'Sırada'
+      : d?.stage === 'preparing'
+        ? stageText(d.progressStage)
+        : d?.stage === 'ready'
+          ? 'Hazır'
+          : 'Cihaza aktarılıyor'
+
+  return (
+    <div className="glass-progress" role="progressbar" aria-label={badge} aria-valuemin={0} aria-valuemax={100} aria-valuenow={indeterminate ? undefined : pct}>
+      <div className="glass-progress-meta">
+        <span className="glass-progress-stage">
+          <span className={`glass-progress-dot ${d?.stage === 'queued' || isAsking ? 'is-queued' : 'is-active'}`} aria-hidden="true" />
+          {badge}
+        </span>
+        <span className="glass-progress-pct">{indeterminate ? '…' : `%${pct}`}</span>
+      </div>
+      <div className="glass-progress-track" data-glass-host="">
+        <GlassLayer surface="hybrid" swell={false} optics={PROGRESS_OPTICS} />
+        <div
+          className={indeterminate ? 'glass-progress-fill is-indeterminate' : 'glass-progress-fill'}
+          style={indeterminate ? undefined : ({ '--pct': `${pct}%` } as CSSProperties)}
+        />
+      </div>
+    </div>
+  )
 }
 
 /**

@@ -1,0 +1,142 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="64 56 384 396" width="512" height="512" role="img" aria-label="AMDL — Adaptif Şeffaf Amblem">
+  <title>AMDL — Adaptif Şeffaf Amblem</title>
+  <style>
+    .amdl-mk-ad-bg0 { stop-color: #FFFFFF; }
+    .amdl-mk-ad-bg1 { stop-color: #FAF7F8; }
+    .amdl-mk-ad-bg2 { stop-color: #F0EAED; }
+    .amdl-mk-ad-frame { stroke: #DFD5DA; }
+    .amdl-mk-ad-f1h0 { stop-color: #3A2D33; }
+    .amdl-mk-ad-f1h1 { stop-color: #261C21; }
+    .amdl-mk-ad-f1l0 { stop-color: #1D1519; }
+    .amdl-mk-ad-f1l1 { stop-color: #0F090C; }
+    .amdl-mk-ad-st0 { stop-color: #33262C; }
+    .amdl-mk-ad-st1 { stop-color: #20171B; }
+    .amdl-mk-ad-st2 { stop-color: #110B0E; }
+    .amdl-mk-ad-d0 { stop-color: #3A2D33; }
+    .amdl-mk-ad-d1 { stop-color: #22191D; }
+    .amdl-mk-ad-d2 { stop-color: #100A0D; }
+    .amdl-mk-ad-sh0 { stop-color: #0B0709; }
+    .amdl-mk-ad-sh1 { stop-color: #1D1519; }
+    .amdl-mk-ad-sh2 { stop-color: #3E3037; }
+    .amdl-mk-ad-rim { stroke: #8A727D; opacity: 0.34; }
+    .amdl-mk-ad-archi { stroke: #9E8692; opacity: 0.36; }
+    .amdl-mk-ad-hole { fill: #F6F1F3; }
+    @media (prefers-color-scheme: dark) {
+      .amdl-mk-ad-bg0 { stop-color: #231C20; }
+      .amdl-mk-ad-bg1 { stop-color: #161115; }
+      .amdl-mk-ad-bg2 { stop-color: #0E0B0D; }
+      .amdl-mk-ad-frame { stroke: #3B2F36; }
+      .amdl-mk-ad-f1h0 { stop-color: #FFFFFF; }
+      .amdl-mk-ad-f1h1 { stop-color: #F2ECEF; }
+      .amdl-mk-ad-f1l0 { stop-color: #E2D9DD; }
+      .amdl-mk-ad-f1l1 { stop-color: #C5B9BF; }
+      .amdl-mk-ad-st0 { stop-color: #FBF8F9; }
+      .amdl-mk-ad-st1 { stop-color: #E6DDE1; }
+      .amdl-mk-ad-st2 { stop-color: #C3B6BC; }
+      .amdl-mk-ad-d0 { stop-color: #FFFFFF; }
+      .amdl-mk-ad-d1 { stop-color: #EFE9EC; }
+      .amdl-mk-ad-d2 { stop-color: #CCC0C6; }
+      .amdl-mk-ad-sh0 { stop-color: #BFB1B8; }
+      .amdl-mk-ad-sh1 { stop-color: #E4DCE0; }
+      .amdl-mk-ad-sh2 { stop-color: #FCF9FA; }
+      .amdl-mk-ad-rim { stroke: #FFFFFF; opacity: 0.48; }
+      .amdl-mk-ad-archi { stroke: #FFFFFF; opacity: 0.50; }
+      .amdl-mk-ad-hole { fill: #130E12; }
+    }
+  </style>
+  <defs>
+    <linearGradient id="amdl-mk-ad-bg" x1="8%" y1="0%" x2="92%" y2="100%">
+      <stop offset="0%" class="amdl-mk-ad-bg0"/>
+      <stop offset="52%" class="amdl-mk-ad-bg1"/>
+      <stop offset="100%" class="amdl-mk-ad-bg2"/>
+    </linearGradient>
+    <linearGradient id="amdl-mk-ad-f1-hi" x1="0%" y1="0%" x2="100%" y2="85%">
+      <stop offset="0%" class="amdl-mk-ad-f1h0"/>
+      <stop offset="100%" class="amdl-mk-ad-f1h1"/>
+    </linearGradient>
+    <linearGradient id="amdl-mk-ad-f1-lo" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" class="amdl-mk-ad-f1l0"/>
+      <stop offset="100%" class="amdl-mk-ad-f1l1"/>
+    </linearGradient>
+    <linearGradient id="amdl-mk-ad-acc-hi" x1="0%" y1="0%" x2="100%" y2="85%">
+      <stop offset="0%" stop-color="#FF748C"/>
+      <stop offset="100%" stop-color="#F63556"/>
+    </linearGradient>
+    <linearGradient id="amdl-mk-ad-acc-lo" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#E51E40"/>
+      <stop offset="100%" stop-color="#B00D2A"/>
+    </linearGradient>
+    <linearGradient id="amdl-mk-ad-stem" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" class="amdl-mk-ad-st0"/>
+      <stop offset="55%" class="amdl-mk-ad-st1"/>
+      <stop offset="100%" class="amdl-mk-ad-st2"/>
+    </linearGradient>
+    <linearGradient id="amdl-mk-ad-disc" x1="16%" y1="6%" x2="84%" y2="94%">
+      <stop offset="0%" class="amdl-mk-ad-d0"/>
+      <stop offset="55%" class="amdl-mk-ad-d1"/>
+      <stop offset="100%" class="amdl-mk-ad-d2"/>
+    </linearGradient>
+    <linearGradient id="amdl-mk-ad-dish" x1="16%" y1="10%" x2="84%" y2="90%">
+      <stop offset="0%" class="amdl-mk-ad-sh0"/>
+      <stop offset="52%" class="amdl-mk-ad-sh1"/>
+      <stop offset="100%" class="amdl-mk-ad-sh2"/>
+    </linearGradient>
+    <radialGradient id="amdl-mk-ad-core-sh" cx="50%" cy="54%" r="50%">
+      <stop offset="68%" stop-color="#050305" stop-opacity="0.34"/>
+      <stop offset="100%" stop-color="#050305" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="amdl-mk-ad-dome" cx="34%" cy="28%" r="68%">
+      <stop offset="0%" stop-color="#FFB0BE"/>
+      <stop offset="32%" stop-color="#FF6580"/>
+      <stop offset="72%" stop-color="#EA2144"/>
+      <stop offset="100%" stop-color="#AC0C29"/>
+    </radialGradient>
+    <linearGradient id="amdl-mk-ad-ao" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#050305" stop-opacity="0.40"/>
+      <stop offset="100%" stop-color="#050305" stop-opacity="0"/>
+    </linearGradient>
+    <radialGradient id="amdl-mk-ad-disc-ao" cx="50%" cy="50%" r="50%">
+      <stop offset="86%" stop-color="#050305" stop-opacity="0.36"/>
+      <stop offset="100%" stop-color="#050305" stop-opacity="0"/>
+    </radialGradient>
+    <clipPath id="amdl-mk-ad-sclip">
+      <rect x="262.00" y="152.61" width="40.00" height="171.39"/>
+    </clipPath>
+    <mask id="amdl-mk-ad-hole-cut">
+      <rect x="0" y="0" width="512" height="512" fill="#FFFFFF"/>
+      <circle cx="200.0" cy="324.0" r="12.5" fill="#000000"/>
+    </mask>
+  </defs>
+  <g>
+    <g class="amdl-stem">
+      <path d="M 262.00,152.61 L 302.00,152.61 L 302.00,324.00 L 262.00,324.00 Z" fill="url(#amdl-mk-ad-stem)"/>
+      <line x1="264.80" y1="196.61" x2="264.80" y2="240.01" stroke="#FFFFFF" stroke-width="1.5" stroke-linecap="round" opacity="0.30"/>
+      <polygon points="262.00,189.61 302.00,177.81 302.00,202.81 262.00,214.61" fill="url(#amdl-mk-ad-ao)"/>
+      <circle cx="200.0" cy="324.0" r="110.0" fill="url(#amdl-mk-ad-disc-ao)" clip-path="url(#amdl-mk-ad-sclip)"/>
+    </g>
+    <g class="amdl-bar">
+      <path d="M 316.00,198.72 A 11.00,11.00 0 0,1 323.66,188.24 L 391.24,166.73 A 6.86,6.86 0 0,1 400.08,174.44 L 399.13,179.91 A 11.00,11.00 0 0,1 391.64,188.52 L 326.06,209.47 A 7.71,7.71 0 0,1 316.00,202.12 Z" fill="url(#amdl-mk-ad-acc-lo)"/>
+      <path d="M 316.00,198.72 A 11.00,11.00 0 0,1 323.66,188.24 L 391.24,166.73 A 6.86,6.86 0 0,1 400.08,174.44 L 399.13,179.91 A 11.00,11.00 0 0,1 391.64,188.52 L 326.06,209.47 A 7.71,7.71 0 0,1 316.00,202.12 Z" fill="url(#amdl-mk-ad-acc-hi)" opacity="0.72"/>
+      <path d="M 316.00,198.72 A 11.00,11.00 0 0,1 323.66,188.24 L 391.24,166.73 A 6.86,6.86 0 0,1 400.08,174.44 L 399.13,179.91 A 11.00,11.00 0 0,1 391.64,188.52 L 326.06,209.47 A 7.71,7.71 0 0,1 316.00,202.12 Z" fill="none" stroke="#FFB3C0" stroke-width="1.3" opacity="0.45"/>
+    </g>
+    <g class="amdl-wing">
+      <path d="M 262.00,149.56 A 20.00,20.00 0 0,1 276.34,130.38 L 393.38,95.85 A 17.21,17.21 0 0,1 415.20,115.34 L 411.88,134.26 A 18.00,18.00 0 0,1 399.67,148.28 L 272.45,189.24 A 8.00,8.00 0 0,1 262.00,181.63 Z" fill="url(#amdl-mk-ad-f1-lo)"/>
+      <path d="M 262.00,146.68 A 16.15,16.15 0 0,1 273.58,131.19 L 410.05,90.93 A 6.68,6.68 0 0,1 418.56,98.27 L 417.35,106.92 A 4.00,4.00 0 0,1 414.62,110.17 L 264.62,158.91 A 2.00,2.00 0 0,1 262.00,157.01 Z" fill="url(#amdl-mk-ad-f1-hi)"/>
+      <line x1="268.00" y1="159.76" x2="412.00" y2="109.40" stroke="#FFFFFF" stroke-width="1.35" stroke-linecap="round" opacity="0.38"/>
+      <path d="M 262.00,149.56 A 20.00,20.00 0 0,1 276.34,130.38 L 393.38,95.85 A 17.21,17.21 0 0,1 415.20,115.34 L 411.88,134.26 A 18.00,18.00 0 0,1 399.67,148.28 L 272.45,189.24 A 8.00,8.00 0 0,1 262.00,181.63 Z" fill="none" class="amdl-mk-ad-rim" stroke-width="1.45"/>
+    </g>
+    <g class="amdl-disc" mask="url(#amdl-mk-ad-hole-cut)">
+      <circle cx="200.0" cy="324.0" r="102.0" fill="url(#amdl-mk-ad-disc)"/>
+      <circle cx="200.0" cy="324.0" r="101.2" fill="none" class="amdl-mk-ad-rim" stroke-width="1.6"/>
+      <circle cx="200.0" cy="324.0" r="74.0" fill="url(#amdl-mk-ad-dish)"/>
+      <path d="M 150.0,378.0 A 74.0,74.0 0 0,0 254.0,274.0" fill="none" class="amdl-mk-ad-archi" stroke-width="1.8" stroke-linecap="round"/>
+    </g>
+    <g class="amdl-core" mask="url(#amdl-mk-ad-hole-cut)">
+      <circle cx="202.0" cy="328.0" r="47.0" fill="url(#amdl-mk-ad-core-sh)"/>
+      <circle cx="200.0" cy="324.0" r="35.0" fill="url(#amdl-mk-ad-dome)"/>
+      <circle cx="200.0" cy="324.0" r="34.2" fill="none" stroke="#FFB4C2" stroke-width="1.2" opacity="0.52"/>
+      
+    </g>
+  </g>
+</svg>

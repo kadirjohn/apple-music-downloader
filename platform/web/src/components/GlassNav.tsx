@@ -23,7 +23,7 @@ export function GlassNav({ items, label, className = '' }: { items: NavItem[]; l
       <GlassLayer surface="hybrid" swell={false} floating optics={TRACK} />
       <GlassLens value={current?.to ?? ''} orientation="horizontal" surface="hybrid" />
       {items.map((i) => (
-        <Link key={i.to} to={i.to} aria-current={i === current ? 'page' : undefined}>
+        <Link key={i.to} to={i.to} data-glass-option="" draggable={false} aria-current={i === current ? 'page' : undefined}>
           {i === current && <span aria-hidden data-glass-highlight="" />}
           {i.icon}
           <span>{i.label}</span>

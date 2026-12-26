@@ -3,6 +3,7 @@ package guest
 import (
 	"context"
 	"errors"
+	"net/url"
 	"time"
 
 	"github.com/kadirjohn/amdl-platform/internal/domain"
@@ -64,6 +65,7 @@ type PublicDTO struct {
 	Title      string          `json:"title"`
 	Artist     string          `json:"artist"`
 	Album      string          `json:"album,omitempty"`
+	ArtworkURL string          `json:"artwork_url,omitempty"`
 	DurationMS int64           `json:"duration_ms,omitempty"`
 	Profiles   []PublicProfile `json:"profiles"`
 	// Revision is the opaque local-copy key: the browser stores files against
@@ -85,6 +87,9 @@ func ToPublic(c TrackCandidate) PublicDTO {
 	out := PublicDTO{
 		TrackID: c.TrackID, Title: c.Title, Artist: c.Artist, Album: c.Album,
 		DurationMS: c.DurationMS, Revision: c.Revision, Profiles: []PublicProfile{},
+	}
+	if c.HasArtwork {
+		out.ArtworkURL = "/api/platform/v1/guest/tracks/" + url.PathEscape(string(c.TrackID)) + "/artwork"
 	}
 	if c.ProfileID != "" {
 		out.Profiles = append(out.Profiles, PublicProfile{

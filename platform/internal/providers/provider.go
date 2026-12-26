@@ -126,6 +126,48 @@ type Provider interface {
 	Open(ctx context.Context, asset ApprovedAsset) (MediaStream, error)
 }
 
+// HeartbeatFunc keeps an acquisition lease alive while a provider waits for
+// asynchronous remote work. Providers that do not wait can ignore it.
+type HeartbeatFunc func(ctx context.Context) error
+
+type heartbeatContextKey struct{}
+
+// WithHeartbeat attaches a lease heartbeat to a provider call context.
+func WithHeartbeat(ctx context.Context, fn HeartbeatFunc) context.Context {
+	return context.WithValue(ctx, heartbeatContextKey{}, fn)
+}
+
+// Heartbeat invokes the attached lease heartbeat, if any.
+func Heartbeat(ctx context.Context) error {
+	fn, _ := ctx.Value(heartbeatContextKey{}).(HeartbeatFunc)
+	if fn == nil {
+		return nil
+	}
+	return fn(ctx)
+}
+
+// ProgressFunc reports in-flight acquisition progress (fraction in [0, 1]) and a
+// stable stage token ("resolving", "downloading", "decrypting", "packaging").
+type ProgressFunc func(fraction float64, stage string)
+
+type progressContextKey struct{}
+
+// WithProgress attaches a live progress callback to a provider call context.
+func WithProgress(ctx context.Context, fn ProgressFunc) context.Context {
+	if fn == nil {
+		return ctx
+	}
+	return context.WithValue(ctx, progressContextKey{}, fn)
+}
+
+// ReportProgress emits an in-flight progress update if a callback is attached.
+func ReportProgress(ctx context.Context, fraction float64, stage string) {
+	fn, _ := ctx.Value(progressContextKey{}).(ProgressFunc)
+	if fn != nil {
+		fn(fraction, stage)
+	}
+}
+
 // Registry resolves provider IDs to implementations.
 type Registry struct {
 	byID map[string]Provider

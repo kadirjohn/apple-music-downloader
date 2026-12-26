@@ -2,9 +2,8 @@
 
 /* -- cover ---------------------------------------------------------------- */
 
-/* The catalogue has no artwork, so a cover is drawn from the title. It has two states: dry
-   (the tile without its colour) and wet (the colour itself). While a file arrives the
-   colour rises in the tile like a liquid, so the picture *is* the progress bar. */
+/* Authoritative artwork sits behind the same liquid progress treatment. Without it,
+   the cover is drawn from the title. Dry and wet are the tile's two colour states. */
 .cover {
   position: relative;
   flex: none;
@@ -23,10 +22,31 @@
 .cover > * {
   grid-area: 1 / 1;
 }
+.cover-image {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
 .cover-wet,
 .cover-dry {
   position: absolute;
   inset: 0;
+  z-index: 1;
+}
+.cover.has-artwork .cover-wet,
+.cover.has-artwork .cover-dry {
+  display: none;
+}
+.cover.has-artwork.is-filling .cover-wet {
+  display: block;
+  opacity: 0.58;
+}
+.cover.has-artwork.is-filling .cover-dry {
+  display: block;
+  opacity: 0.32;
 }
 .cover-wet {
   background-image: linear-gradient(150deg, hsl(var(--h) 62% 56%), hsl(calc(var(--h) + 38) 58% 34%));
@@ -36,6 +56,7 @@
 }
 .cover-ink {
   position: relative;
+  z-index: 2;
 }
 .cover.is-filling {
   --fill: var(--level, 0);
@@ -169,8 +190,17 @@
 .cover.hero-sleeve {
   color: #fff;
 }
+.hero-sleeve .cover-ink {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+}
 .hero-sleeve svg {
   display: block;
+  width: 72%;
+  height: 72%;
+  filter: drop-shadow(0 14px 20px rgba(61, 3, 14, 0.28));
 }
 
 .search-bar {
@@ -879,9 +909,8 @@
   animation: page-in var(--dur-slow) var(--ease) backwards;
 }
 .gate .brand-mark {
-  width: 64px;
-  height: 64px;
-  border-radius: 18px;
+  width: 68px;
+  height: 68px;
   margin: 0 auto var(--s-4);
 }
 .gate h1,
@@ -936,4 +965,82 @@
 }
 .ring.is-unknown {
   animation: spin 0.9s linear infinite;
+}
+
+/* -- liquid glass download progress ------------------------------------------- */
+
+.glass-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: var(--s-3);
+}
+.glass-progress-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-2);
+  font-size: var(--text-xs);
+  color: var(--text-dim);
+}
+.glass-progress-stage {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-weight: 600;
+  color: var(--text);
+  min-width: 0;
+}
+.glass-progress-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  flex: none;
+}
+.glass-progress-dot.is-queued {
+  background: var(--warn);
+}
+.glass-progress-dot.is-active {
+  background: var(--accent-bright);
+  box-shadow: 0 0 8px var(--accent-bright);
+}
+.glass-progress-pct {
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  color: var(--accent-text);
+  flex: none;
+}
+.glass-progress-track {
+  position: relative;
+  isolation: isolate;
+  height: 12px;
+  padding: 2px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--surface-2) 76%, transparent);
+  backdrop-filter: blur(14px);
+  overflow: hidden;
+}
+.glass-progress-fill {
+  position: relative;
+  z-index: 2;
+  height: 100%;
+  width: var(--pct, 0%);
+  min-width: 10px;
+  border-radius: var(--radius-pill);
+  background: linear-gradient(90deg, var(--accent), var(--accent-bright));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 0 12px color-mix(in srgb, var(--accent-bright) 48%, transparent);
+  transition: width 320ms var(--ease);
+}
+.glass-progress-fill.is-indeterminate {
+  width: 34%;
+  animation: glass-indet 1.4s var(--ease) infinite;
+}
+@keyframes glass-indet {
+  0% {
+    transform: translateX(-110%);
+  }
+  100% {
+    transform: translateX(310%);
+  }
 }

@@ -87,6 +87,13 @@ type Config struct {
 	AMDLDiagnosticsEnabled bool
 	AMDLBaseURL            string
 
+	// AMDLProviderEnabled registers the real Apple Music provider and importer.
+	// Guest imports remain separately opt-in through AMDLProviderGuestDownloads.
+	AMDLProviderEnabled        bool
+	AMDLProviderURL            string
+	AMDLProviderLibraryRoot    string
+	AMDLProviderGuestDownloads bool
+
 	LogLevel           string
 	EventRetentionDays int
 	SessionTTL         time.Duration
@@ -147,6 +154,7 @@ func Default() Config {
 		DefaultBatchMaxTracks:  25,
 		TelegramLocalBaseURL:   "http://telegram-bot-api:8081",
 		AMDLBaseURL:            "http://amdl:18080",
+		AMDLProviderURL:        "http://127.0.0.1:18080",
 		LogLevel:               "info",
 		EventRetentionDays:     30,
 		SessionTTL:             30 * 24 * time.Hour,
@@ -259,6 +267,10 @@ func loadFrom(getenv func(string) string) (Config, error) {
 	setBool("PLATFORM_LICENSED_REMOTE_ALLOW_PRIVATE", &c.LicensedRemoteAllowPrivate)
 	setBool("PLATFORM_AMDL_DIAGNOSTICS_ENABLED", &c.AMDLDiagnosticsEnabled)
 	set("PLATFORM_AMDL_BASE_URL", &c.AMDLBaseURL)
+	setBool("PLATFORM_AMDL_ENGINE_ENABLED", &c.AMDLProviderEnabled)
+	set("PLATFORM_AMDL_ENGINE_URL", &c.AMDLProviderURL)
+	set("PLATFORM_AMDL_ENGINE_LIBRARY_ROOT", &c.AMDLProviderLibraryRoot)
+	setBool("PLATFORM_AMDL_ENGINE_GUEST_DOWNLOADS", &c.AMDLProviderGuestDownloads)
 	set("PLATFORM_LOG_LEVEL", &c.LogLevel)
 	setInt("PLATFORM_EVENT_RETENTION_DAYS", &c.EventRetentionDays)
 	setDuration("PLATFORM_SESSION_TTL", &c.SessionTTL)
@@ -351,6 +363,17 @@ func (c *Config) Validate() error {
 	}
 	if c.LeaseHeartbeat*2 >= c.LeaseDuration {
 		errs = append(errs, errors.New("PLATFORM_LEASE_HEARTBEAT must be well below PLATFORM_LEASE_DURATION"))
+	}
+	if c.AMDLProviderEnabled {
+		if u, err := url.Parse(c.AMDLProviderURL); err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
+			errs = append(errs, errors.New("PLATFORM_AMDL_ENGINE_URL must be an absolute http(s) URL"))
+		}
+		if c.AMDLProviderLibraryRoot == "" {
+			errs = append(errs, errors.New("PLATFORM_AMDL_ENGINE_LIBRARY_ROOT is required when the engine provider is enabled"))
+		}
+	}
+	if c.AMDLProviderGuestDownloads && !c.AMDLProviderEnabled {
+		errs = append(errs, errors.New("PLATFORM_AMDL_ENGINE_GUEST_DOWNLOADS requires PLATFORM_AMDL_ENGINE_ENABLED"))
 	}
 	if c.RemoteStoreEnabled {
 		if c.RemoteStoreEndpoint == "" || c.RemoteStoreBucket == "" {

@@ -159,7 +159,9 @@ export const adminApi = {
     return api.upload<IngestResult>('/admin/ingest/uploads', form, onProgress)
   },
   bots: () => api.get<{ bots: TelegramBot[] }>('/admin/telegram/bots'),
-  storeProfiles: () => api.get<{ profiles: { profile_id: string; display_name: string; enabled: boolean; expected_container: string }[] }>('/admin/profiles'),
+  storeProfiles: (sourceID = '') => api.get<{ profiles: { profile_id: string; display_name: string; enabled: boolean; expected_container: string }[] }>(
+    `/admin/profiles${sourceID ? `?source_id=${encodeURIComponent(sourceID)}` : ''}`,
+  ),
 }
 
 export interface IngestResult {

@@ -1846,3 +1846,109 @@ SHA-256 `056393f6…ab996dc`, and the nginx log contained zero `/guest/downloads
 
 Every new regression test was confirmed to fail on the old code: the shared-job tests (both
 orders), the queue-position test, the mobile sheet test, and the rights-revision tests.
+
+### Seventh pass — real AMDL engine bridge (working tree, not committed)
+
+- `internal/amdlengine` now imports authoritative song metadata over the engine HTTP API,
+  creates the local track/mapping/rights rows atomically, submits or adopts engine jobs,
+  waits with acquisition-lease heartbeats, and streams the finished file through the
+  existing provider/publisher/delivery pipeline. Apple credentials and DRM stay in AMDL.
+- Engine paths are accepted only beneath `PLATFORM_AMDL_ENGINE_LIBRARY_ROOT` after symlink
+  resolution. A stale `done` record whose file was deleted gets one song-scoped audio reset,
+  not an album/library reset.
+- Migration `007_amdl_engine.sql` adds the ALAC/M4A profile and comma-separated source
+  allowlists. Existing fixture, upload and licensed-remote WAV profiles keep their IDs.
+  Member and guest admission reject cross-source profiles.
+- Unknown Apple **song** links can be imported by members when the engine is enabled.
+  Guest import is separately opt-in with `PLATFORM_AMDL_ENGINE_GUEST_DOWNLOADS`; public
+  access and per-track guest rights remain independent fail-closed gates.
+- The admin profile endpoint accepts `source_id`; the upload page asks for upload-compatible
+  profiles, preventing the new ALAC profile from becoming the default for WAV uploads.
+- Album, artist and playlist links remain outside this bridge; the verified flow is one
+  Apple Music song link.
+
+**Verification.** `go test ./...`, `go vet ./...`, targeted `go test -race` for the engine,
+catalog, guest adapter and workers, TypeScript, Vitest 11, production Vite build, and
+Playwright **42/42** all pass. The first browser run caught the upload-profile regression;
+after the source-aware fix, the complete suite passed.
+
+A real anonymous download through the liquid public UI used
+`https://music.apple.com/us/song/irresistible/1562043822`. The engine's targeted reset job
+`job_f930c6333f83bc606e303532e51a331a` completed 1/1 track. The browser received
+`Blair St. Clair - Irresistable.m4a` (19,415,400 bytes); `file(1)` identified both the
+browser copy and engine output as Apple iTunes ALAC/AAC M4A, and their SHA-256 hashes match:
+`034cbf311d60f459e001d4c6f1a91a52916510a56d757e082a2a739641972a2e`.
+
+The isolated verification instance is `http://127.0.0.1:8080/public`, with runtime state in
+`/tmp/amdl-engine-ui.OIWADy`. These integration changes are intentionally uncommitted and
+unpushed pending separate approval.
+
+### Eighth pass — authoritative album artwork (working tree, not committed)
+
+- The engine lookup already returned Apple's real `artwork_url`; the platform dropped it.
+  Migration `008_artwork.sql` now stores that authoritative template on the canonical track.
+  New imports persist it and older imports backfill it lazily on their next member/guest link
+  search. Backfill is best-effort and never hides an otherwise valid older track.
+- `internal/artwork` proxies the image same-origin. It allows only HTTPS Apple `mzstatic.com`
+  hosts, validates redirects, fills `{w}x{h}` templates (640px WebP by default), preserves
+  pre-signed URLs verbatim, caps responses at 4 MiB and verifies JPEG/PNG/WebP signatures.
+  Remote URLs and signed queries are absent from client DTOs and error logs.
+- Member artwork requires `PermCatalogRead`; guest artwork repeats the guest session and
+  `TrackCandidate.Eligible` checks. DTOs expose only the relative same-origin endpoint.
+- `Cover` renders the real image in public results/detail and member search/detail, retains
+  the liquid progress overlay, and restores the previous initials fallback on image error.
+- OpenAPI documents both artwork routes. Proxy, backfill, DTO and image-error regression
+  tests were added.
+
+**Verification.** Full `go test ./...`, `go vet ./...`, targeted race tests, TypeScript,
+Vitest **12**, production build and Playwright **42/42** pass. Against the real engine and
+the previous import, migration 008 applied and lazy backfill populated the cover. Public
+row and panel images both completed at **640×640**. Member and guest endpoints returned
+**200 image/webp**, 19,850 bytes; the member proxy bytes matched a direct Apple CDN fetch
+with SHA-256 `45a2c3648216a42e03614b69d06a0da7e8468ec5df55f970af6c965f5e8de1fd`.
+One transient upstream 502 was observed during the first live attempt; the next real fetch
+returned 200. Safe upstream status/signature logging was added without logging remote URLs.
+
+### Ninth pass — public-readiness audit (source review; no code changes)
+
+The real engine download and artwork paths were re-checked, then the public surface was
+audited with negative HTTP tests, SQLite inspection, an independent code review, and the
+already-green `make -C platform verify` / Playwright 42/42 suites. The verdict is: **good
+local demo, not ready for anonymous internet exposure**.
+
+Release-blocking findings:
+
+- Five concurrent imports of one previously unseen song produced four HTTP 500 responses
+  and one success; server logs showed `SQLITE_BUSY`. `amdlengine/importer.go` uses a
+  deferred read-then-write `DB.Tx`; `db/open.go` already documents the lock-upgrade hazard
+  and provides `WriteTx` for this pattern.
+- Cookieless guest GETs mint session rows through `ResumeOrIssue` without the session
+  budget applied to `POST /guest/session`; five fresh clients created five rows. This is a
+  public database-growth/DoS path.
+- Migration `006_guest_jobs.sql` drops `acquisition_jobs` while foreign keys are enabled;
+  `job_requests` has `ON DELETE CASCADE`. A minimal SQLite repro deleted the child row
+  (1 → 0). A real v5 database upgrade still needs a backup-copy verification before shipping.
+- Guest download grants are bearer URLs and `PrepareGrant` does not validate the current
+  access generation. Rights are re-checked on every GET/HEAD, but an old grant can survive
+  a close/reopen cycle for its bounded TTL if the old cookie is not used to revoke it.
+- Worker failure and member-cancel paths do not propagate terminal state to the separate
+  guest database; queued guest requests can remain stuck and consume quota.
+- With engine guest downloads enabled, anonymous song import creates approved rights and
+  automatically opts the track into guest delivery. This is an explicit opt-in, but it is
+  unsafe for an internet-public instance using the operator's real Apple account.
+- The verified ALAC file is reported as `m4a`/AAC: the worker discards the sniffed codec,
+  stores the container as `ActualCodec`, and checks only `ExpectedContainer`.
+
+Additional public/deployment risks confirmed in code: proxy clients share one rate-limit
+identity because `clientKey` ignores nginx's `X-Real-IP`; the shipped Compose file loads a
+development/fixture/bootstrap example env; the guest janitor omits the live-grant guard used
+by HTTP cleanup; provider timeout/heartbeat settings are not fully wired; guest quota checks
+have a check-then-act race; artwork has no server-side cache; only single-song links and
+local-catalog text search are implemented.
+
+The access fail-closed check passed for new sessions: closing access made a fresh guest
+session return 403, and the original open setting was restored afterward (access version 3).
+`/healthz` and `/readyz` remained 200 with schema version 8. The next implementation pass
+should add regression tests for each finding before fixing them, starting with concurrency,
+session minting, migration safety, grant generation, guest failure propagation, and codec
+verification.

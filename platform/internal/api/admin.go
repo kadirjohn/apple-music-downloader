@@ -633,10 +633,16 @@ func parseJobStates(raw []string) []domain.JobState {
 	return out
 }
 
-// handleAdminProfiles lists every quality profile with its enabled flag, so upload and
-// source-mapping forms can offer the real set instead of a hardcoded guess.
+// handleAdminProfiles lists quality profiles with their enabled flag. A source_id
+// query restricts the result to profiles that source can actually acquire.
 func (s *Server) handleAdminProfiles(w http.ResponseWriter, r *http.Request) {
-	profiles, err := s.DB.ListProfiles(r.Context())
+	var profiles []domain.QualityProfile
+	var err error
+	if sourceID := strings.TrimSpace(r.URL.Query().Get("source_id")); sourceID != "" {
+		profiles, err = s.DB.ListEnabledProfilesForSource(r.Context(), sourceID)
+	} else {
+		profiles, err = s.DB.ListProfiles(r.Context())
+	}
 	if err != nil {
 		s.serverError(w, r, err)
 		return
@@ -646,7 +652,7 @@ func (s *Server) handleAdminProfiles(w http.ResponseWriter, r *http.Request) {
 		items = append(items, map[string]any{
 			"profile_id": p.ID, "code": p.Code, "display_name": p.DisplayName,
 			"expected_codec": p.ExpectedCodec, "expected_container": p.ExpectedContainer,
-			"enabled": p.Enabled, "version": p.Version,
+			"source_id": p.SourceID, "enabled": p.Enabled, "version": p.Version,
 		})
 	}
 	writeJSON(w, r, http.StatusOK, map[string]any{"profiles": items})

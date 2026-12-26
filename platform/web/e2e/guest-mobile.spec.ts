@@ -85,6 +85,12 @@ test.describe('mobile download', () => {
     const close = (await page.getByRole('button', { name: 'Kapat', exact: true }).boundingBox())!
     expect(close.y - sheet.y).toBeLessThan(40)
 
+    // Saving in the browser starts off by default; opt in so this test verifies IndexedDB archiving.
+    const keep = page.getByRole('switch', { name: /Bu tarayıcıda da sakla/ })
+    await expect(keep).not.toBeChecked()
+    await keep.click()
+    await expect(keep).toBeChecked()
+
     // One press. The sheet stays open, the button follows the file, and the file arrives by
     // itself: no second button, nothing behind the scrim to reach for.
     const [download] = await Promise.all([page.waitForEvent('download', { timeout: 45_000 }), action.click()])
@@ -133,13 +139,9 @@ test.describe('mobile download', () => {
 
     const action = await openFirstResult(page, 'Night')
 
-    // Switch the browser copy off *first*, so nothing is kept locally and the second
-    // download genuinely has to go back to the server. Turning it off afterwards would
-    // leave a local copy whose presence changes the button to "Cihazdan indir" — the
-    // right behaviour, but it would never exercise the expiry path under test.
+    // The browser copy is off by default, so nothing is kept locally and the second
+    // download genuinely has to go back to the server.
     const keep = page.getByRole('switch', { name: /Bu tarayıcıda da sakla/ })
-    await expect(keep).toBeChecked()
-    await keep.click()
     await expect(keep).not.toBeChecked()
 
     const [first] = await Promise.all([page.waitForEvent('download', { timeout: 45_000 }), action.click()])

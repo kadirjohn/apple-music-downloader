@@ -70,7 +70,7 @@ export function Track() {
   return (
     <>
       <div className="track-hero">
-        <Cover title={track.title} level={levelOf(item, downloads.asking.has(track.track_id))} />
+        <Cover title={track.title} src={track.artwork_url} level={levelOf(item, downloads.asking.has(track.track_id))} />
         <div style={{ minWidth: 0 }}>
           <h1>{track.title}</h1>
           <div className="who">{track.artist}</div>

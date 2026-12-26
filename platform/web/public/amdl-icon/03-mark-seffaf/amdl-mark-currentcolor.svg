@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="64 56 384 396" width="512" height="512" role="img" aria-label="AMDL — CSS currentColor Amblem">
+  <title>AMDL — CSS currentColor Amblem</title>
+  <defs>
+    <mask id="amdl-mk-cc-cutout">
+      <rect x="0" y="0" width="512" height="512" fill="#FFFFFF"/>
+      <circle cx="200.0" cy="324.0" r="47.0" fill="#000000"/>
+      <circle cx="200.0" cy="324.0" r="36.0" fill="#FFFFFF"/>
+      <circle cx="200.0" cy="324.0" r="16.0" fill="#000000"/>
+    </mask>
+  </defs>
+  <g fill="currentColor">
+    <g class="amdl-stem">
+      <path d="M 262.00,152.61 L 302.00,152.61 L 302.00,324.00 L 262.00,324.00 Z"/>
+    </g>
+    <g class="amdl-bar">
+      <path d="M 316.00,198.72 A 11.00,11.00 0 0,1 323.66,188.24 L 391.24,166.73 A 6.86,6.86 0 0,1 400.08,174.44 L 399.13,179.91 A 11.00,11.00 0 0,1 391.64,188.52 L 326.06,209.47 A 7.71,7.71 0 0,1 316.00,202.12 Z" opacity="0.76"/>
+    </g>
+    <g class="amdl-wing">
+      <path d="M 262.00,149.56 A 20.00,20.00 0 0,1 276.34,130.38 L 393.38,95.85 A 17.21,17.21 0 0,1 415.20,115.34 L 411.88,134.26 A 18.00,18.00 0 0,1 399.67,148.28 L 272.45,189.24 A 8.00,8.00 0 0,1 262.00,181.63 Z"/>
+    </g>
+    <g class="amdl-disc">
+      <circle cx="200.0" cy="324.0" r="102.0" mask="url(#amdl-mk-cc-cutout)"/>
+    </g>
+  </g>
+</svg>

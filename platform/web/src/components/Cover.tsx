@@ -1,23 +1,24 @@
-import type { CSSProperties, ReactNode } from 'react'
+import { useEffect, useState, type CSSProperties, type ReactNode } from 'react'
 
 /**
- * A track's picture.
- *
- * The catalogue has no artwork, so the tile is drawn from the title: the same hue and
- * initials for the same song every time. Nothing here asks another site for an image,
- * which would tell a third party what a visitor is looking at.
+ * A track's picture. Authoritative artwork uses a same-origin URL, so the visitor's
+ * browser never contacts Apple's CDN. Without artwork, or after an image error, the
+ * tile falls back to the same hue and initials as before.
  *
  * With a `level` (0–1) the tile is a gauge: it stands dry and fills with its own colour as
  * the file arrives.
  */
 export function Cover({
   title,
+  src,
   level,
   className = '',
   name,
   ink,
 }: {
   title: string
+  /** Same-origin artwork endpoint; remote artwork URLs are never accepted here. */
+  src?: string
   level?: number
   className?: string
   /** A view-transition name, for the cover that travels between a row and its panel. */
@@ -25,16 +26,23 @@ export function Cover({
   /** What is drawn on it in place of the initials. */
   ink?: ReactNode
 }) {
+  const [failed, setFailed] = useState(false)
+  useEffect(() => setFailed(false), [src])
   const filling = level !== undefined
+  const showImage = Boolean(src && !failed)
   return (
     <div
-      className={`cover ${filling ? 'is-filling' : ''} ${className}`}
+      className={`cover ${showImage ? 'has-artwork' : ''} ${filling ? 'is-filling' : ''} ${className}`}
       aria-hidden="true"
       style={{ '--h': hueOf(title), '--level': level, viewTransitionName: name } as CSSProperties}
     >
       {filling && <span className="cover-dry" />}
       <span className="cover-wet" />
-      <span className="cover-ink">{ink ?? artInitials(title)}</span>
+      {showImage ? (
+        <img className="cover-image" src={src} alt="" loading="lazy" decoding="async" onError={() => setFailed(true)} />
+      ) : (
+        <span className="cover-ink">{ink ?? artInitials(title)}</span>
+      )}
     </div>
   )
 }

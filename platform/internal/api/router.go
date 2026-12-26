@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kadirjohn/amdl-platform/internal/artwork"
 	"github.com/kadirjohn/amdl-platform/internal/auth"
 	"github.com/kadirjohn/amdl-platform/internal/backup"
 	"github.com/kadirjohn/amdl-platform/internal/catalog"
@@ -16,6 +17,7 @@ import (
 	"github.com/kadirjohn/amdl-platform/internal/maintenance"
 	"github.com/kadirjohn/amdl-platform/internal/metrics"
 	"github.com/kadirjohn/amdl-platform/internal/providers/amdl"
+	"github.com/kadirjohn/amdl-platform/internal/queue"
 	"github.com/kadirjohn/amdl-platform/internal/rbac"
 	"github.com/kadirjohn/amdl-platform/internal/requests"
 	"github.com/kadirjohn/amdl-platform/internal/secrets"
@@ -31,6 +33,7 @@ type Server struct {
 	DB            *db.DB
 	Auth          *auth.Service
 	Catalog       *catalog.Service
+	Artwork       *artwork.Service
 	Requests      *requests.Service
 	Grants        *delivery.GrantService
 	Fallback      *delivery.FallbackService
@@ -60,6 +63,8 @@ type Server struct {
 	Guests     GuestWorkspace
 	GuestMain  GuestCatalog
 	GuestFiles GuestFileStore
+	// Progress reports live in-flight progress for running acquisition jobs.
+	Progress *queue.ProgressTracker
 	// PublicBase is the canonical origin for shareable links. It is deliberately not
 	// derived from the request Host: a proxied request's Host is attacker-controlled.
 	PublicBase string
@@ -113,6 +118,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/platform/v1/guest/session", s.handleGuestSession)
 	mux.HandleFunc("POST /api/platform/v1/guest/search", s.withGuest(true, s.handleGuestSearch))
 	mux.HandleFunc("GET /api/platform/v1/guest/tracks/{track_id}", s.withGuest(false, s.handleGuestTrack))
+	mux.HandleFunc("GET /api/platform/v1/guest/tracks/{track_id}/artwork", s.withGuest(false, s.handleGuestTrackArtwork))
 	mux.HandleFunc("POST /api/platform/v1/guest/requests", s.withGuest(true, s.handleGuestCreateRequest))
 	mux.HandleFunc("GET /api/platform/v1/guest/requests", s.withGuest(false, s.handleGuestListRequests))
 	mux.HandleFunc("GET /api/platform/v1/guest/requests/{request_id}", s.withGuest(false, s.handleGuestGetRequest))
@@ -132,6 +138,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/platform/v1/catalog/search", requirePerm(rbac.PermCatalogRead, s.handleSearch))
 	mux.HandleFunc("POST /api/platform/v1/catalog/resolve", requirePerm(rbac.PermCatalogRead, s.handleResolve))
 	mux.HandleFunc("GET /api/platform/v1/catalog/tracks/{track_id}", requirePerm(rbac.PermCatalogRead, s.handleTrack))
+	mux.HandleFunc("GET /api/platform/v1/catalog/tracks/{track_id}/artwork", requirePerm(rbac.PermCatalogRead, s.handleTrackArtwork))
 	mux.HandleFunc("GET /api/platform/v1/catalog/tracks/{track_id}/profiles", requirePerm(rbac.PermCatalogRead, s.handleTrackProfiles))
 
 	// Requests.

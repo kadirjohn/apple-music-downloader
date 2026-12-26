@@ -38,6 +38,41 @@ npm ci
 npm run dev          # http://localhost:5173, proxies /api to :8080
 ```
 
+## Real AMDL engine
+
+The platform can import an Apple Music **song** link and acquire its real ALAC/M4A
+through an already authenticated AMDL engine. Apple credentials, protocol and DRM state
+remain entirely in AMDL; the platform only calls its HTTP API.
+
+```bash
+PLATFORM_AMDL_ENGINE_ENABLED=true \
+PLATFORM_AMDL_ENGINE_URL=http://127.0.0.1:54575 \
+PLATFORM_AMDL_ENGINE_LIBRARY_ROOT=/absolute/path/to/AMDL/library \
+PLATFORM_AMDL_ENGINE_GUEST_DOWNLOADS=true \
+make run
+```
+
+- `PLATFORM_AMDL_ENGINE_URL` defaults to `http://127.0.0.1:18080`.
+- `PLATFORM_AMDL_ENGINE_LIBRARY_ROOT` is required and must be the engine's actual output
+  directory. The platform and engine must share that filesystem; every returned path is
+  symlink-resolved and confined beneath this root before it is opened.
+- `PLATFORM_AMDL_ENGINE_GUEST_DOWNLOADS` is a separate public-access opt-in. Without it,
+  members can import links but guests cannot create catalog rows or download engine
+  tracks. The admin **Public access** switch and each track's `allow_guest_download`
+  rights still apply independently.
+- Migration `007_amdl_engine.sql` adds the source-scoped `ALAC Lossless` profile. Existing
+  fixture, upload and licensed-remote WAV behavior is unchanged.
+- Migration `008_artwork.sql` stores Apple's authoritative artwork template. Older imports
+  backfill it lazily on their next link search. Member and guest DTOs expose only a
+  same-origin artwork endpoint; `internal/artwork` confines fetches to Apple's HTTPS CDN,
+  checks redirects and image signatures, and caps responses at 4 MiB. The browser never
+  contacts Apple's image CDN directly.
+- If an engine record says `done` but its file was deleted externally, the provider issues
+  one targeted audio reset for that song. It never resets the whole album or library.
+
+This integration is distinct from `PLATFORM_AMDL_DIAGNOSTICS_ENABLED`, which only displays
+engine health in the admin panel.
+
 ## What is actually implemented
 
 | Area | Where |
@@ -48,6 +83,8 @@ npm run dev          # http://localhost:5173, proxies /api to :8080
 | Durable fair scheduler, leases, recovery, ETA | `internal/queue` |
 | Fixed/adaptive cooldowns, Retry-After, rolling budget | `internal/limits`, `internal/errorsx` |
 | Acquisition worker, publishing, janitor | `internal/workers` |
+| Real AMDL engine import/acquisition bridge | `internal/amdlengine` |
+| Authoritative artwork import and same-origin image proxy | `internal/artwork` |
 | Web grants + Range streaming | `internal/delivery` |
 | Telegram Bot API client, cache-hit re-delivery, captions | `internal/telegram`, `internal/delivery` |
 | Maintenance modes, events/SSE, metrics, backups | `internal/maintenance`, `internal/events`, `internal/metrics`, `internal/backup` |

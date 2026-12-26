@@ -5,7 +5,10 @@
 // never leak a secret through a generic JSON encoder.
 package domain
 
-import "time"
+import (
+	"strings"
+	"time"
+)
 
 // -- Typed identifiers -------------------------------------------------------
 
@@ -260,10 +263,13 @@ type User struct {
 
 // Track is a canonical internal recording identity.
 type Track struct {
-	ID          TrackID   `json:"id"`
-	Title       string    `json:"title"`
-	Artist      string    `json:"artist"`
-	Album       string    `json:"album"`
+	ID     TrackID `json:"id"`
+	Title  string  `json:"title"`
+	Artist string  `json:"artist"`
+	Album  string  `json:"album"`
+	// ArtworkURL is the authoritative remote template. It is never serialized
+	// directly; API DTOs expose a same-origin, authorization-checked endpoint.
+	ArtworkURL  string    `json:"-"`
 	ReleaseDate string    `json:"release_date,omitempty"` // ISO date from an authoritative source
 	DiscNumber  int       `json:"disc_number,omitempty"`
 	TrackNumber int       `json:"track_number,omitempty"`
@@ -289,14 +295,29 @@ type SourceMapping struct {
 
 // QualityProfile is an admin-managed, versioned quality target.
 type QualityProfile struct {
-	ID                ProfileID `json:"id"`
-	Code              string    `json:"code"`
-	DisplayName       string    `json:"display_name"`
-	ExpectedCodec     string    `json:"expected_codec,omitempty"`
-	ExpectedContainer string    `json:"expected_container,omitempty"`
-	QualityJSON       string    `json:"-"`
-	Version           int64     `json:"version"`
-	Enabled           bool      `json:"enabled"`
+	ID   ProfileID `json:"id"`
+	Code string    `json:"code"`
+	// SourceID is a comma-separated provider allowlist. Empty means every provider.
+	SourceID          string `json:"source_id,omitempty"`
+	DisplayName       string `json:"display_name"`
+	ExpectedCodec     string `json:"expected_codec,omitempty"`
+	ExpectedContainer string `json:"expected_container,omitempty"`
+	QualityJSON       string `json:"-"`
+	Version           int64  `json:"version"`
+	Enabled           bool   `json:"enabled"`
+}
+
+// SupportsSource reports whether this profile may be acquired from sourceID.
+func (p QualityProfile) SupportsSource(sourceID string) bool {
+	if p.SourceID == "" {
+		return true
+	}
+	for _, candidate := range strings.Split(p.SourceID, ",") {
+		if strings.TrimSpace(candidate) == sourceID {
+			return true
+		}
+	}
+	return false
 }
 
 // RightsPolicy is an immutable, versioned content-rights decision.

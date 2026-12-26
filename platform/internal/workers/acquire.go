@@ -64,6 +64,8 @@ type AcquisitionWorker struct {
 	GuestPublisher Publisher
 	// Wake is signalled when admission creates a job.
 	Wake <-chan struct{}
+	// Progress records ephemeral in-flight progress for running jobs.
+	Progress *queue.ProgressTracker
 	// Health returns the current maintenance mode.
 	Maintenance func(ctx context.Context) (domain.MaintenanceMode, error)
 }
@@ -115,6 +117,8 @@ func (w *AcquisitionWorker) Step(ctx context.Context) (bool, error) {
 // against the job; the worker never leaves a job stuck in `running`.
 func (w *AcquisitionWorker) process(ctx context.Context, claim *queue.Claim) {
 	jobID := claim.Job.Job.ID
+	w.Progress.Set(jobID, 0.02, "preparing")
+	defer w.Progress.Delete(jobID)
 	defer func() {
 		if r := recover(); r != nil {
 			w.log().Error("acquisition panic", "job", jobID, "panic", fmt.Sprint(r))
@@ -194,6 +198,7 @@ func (w *AcquisitionWorker) process(ctx context.Context, claim *queue.Claim) {
 	}
 
 	// Publish to the requested capability.
+	w.Progress.Set(jobID, 0.96, "packaging")
 	if err := w.publish(ctx, claim, asset, staged); err != nil {
 		w.handleAcquireError(ctx, claim, err)
 		return
@@ -215,7 +220,20 @@ func (w *AcquisitionWorker) acquire(ctx context.Context, claim *queue.Claim, pro
 			Codec: profile.ExpectedCodec, Container: profile.ExpectedContainer,
 		},
 	}
-	stream, err := provider.Open(ctx, approved)
+	openCtx := providers.WithHeartbeat(ctx, func(hbCtx context.Context) error {
+		ok, err := w.Sched.Heartbeat(hbCtx, claim)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return queue.ErrLeaseLost
+		}
+		return nil
+	})
+	openCtx = providers.WithProgress(openCtx, func(fraction float64, stage string) {
+		w.Progress.Set(claim.Job.Job.ID, fraction, stage)
+	})
+	stream, err := provider.Open(openCtx, approved)
 	if err != nil {
 		return StagedFile{}, err
 	}

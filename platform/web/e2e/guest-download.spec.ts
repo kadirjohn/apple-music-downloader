@@ -58,6 +58,12 @@ test.describe('guest download', () => {
     await page.keyboard.press('Enter')
     await page.locator('.pub-result').first().click()
 
+    // Saving in the browser is off by default; opt in before downloading.
+    const keep = page.getByRole('switch', { name: /Bu tarayıcıda da sakla/ })
+    await expect(keep).not.toBeChecked()
+    await keep.click()
+    await expect(keep).toBeChecked()
+
     // One press: the page asks, waits, and hands the file over by itself when it is ready.
     const [download] = await Promise.all([
       page.waitForEvent('download', { timeout: 45_000 }),
@@ -121,7 +127,6 @@ test.describe('guest download', () => {
     await page.locator('.pub-result').first().click()
 
     const keep = page.getByRole('switch', { name: /Bu tarayıcıda da sakla/ })
-    await keep.click()
     await expect(keep).not.toBeChecked()
 
     const [download] = await Promise.all([

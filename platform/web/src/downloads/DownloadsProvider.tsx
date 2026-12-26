@@ -78,9 +78,9 @@ const MINE = 'amdl-collect'
 
 function readKeep(): boolean {
   try {
-    return localStorage.getItem(KEEP) !== '0'
+    return localStorage.getItem(KEEP) === '1'
   } catch {
-    return true
+    return false
   }
 }
 

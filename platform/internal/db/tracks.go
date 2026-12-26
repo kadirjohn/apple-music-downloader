@@ -10,12 +10,12 @@ import (
 	"github.com/kadirjohn/amdl-platform/internal/domain"
 )
 
-const trackCols = `id, title, artist, album, release_date, disc_number, track_number, duration_ms, isrc, status, created_at, updated_at`
+const trackCols = `id, title, artist, album, artwork_url, release_date, disc_number, track_number, duration_ms, isrc, status, created_at, updated_at`
 
 func scanTrack(row interface{ Scan(...any) error }) (domain.Track, error) {
 	var t domain.Track
 	var created, updated int64
-	err := row.Scan(&t.ID, &t.Title, &t.Artist, &t.Album, &t.ReleaseDate, &t.DiscNumber,
+	err := row.Scan(&t.ID, &t.Title, &t.Artist, &t.Album, &t.ArtworkURL, &t.ReleaseDate, &t.DiscNumber,
 		&t.TrackNumber, &t.DurationMS, &t.ISRC, &t.Status, &created, &updated)
 	if errors.Is(err, sql.ErrNoRows) {
 		return t, ErrNotFound
@@ -34,10 +34,10 @@ func CreateTrack(ctx context.Context, tx DBTX, t domain.Track) error {
 		t.Status = "active"
 	}
 	_, err := tx.ExecContext(ctx, `
-		INSERT INTO tracks (id, title, artist, album, release_date, disc_number, track_number,
+		INSERT INTO tracks (id, title, artist, album, artwork_url, release_date, disc_number, track_number,
 		 duration_ms, isrc, status, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		t.ID, t.Title, t.Artist, t.Album, t.ReleaseDate, t.DiscNumber, t.TrackNumber,
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		t.ID, t.Title, t.Artist, t.Album, t.ArtworkURL, t.ReleaseDate, t.DiscNumber, t.TrackNumber,
 		t.DurationMS, t.ISRC, t.Status, now, now)
 	return err
 }
@@ -463,12 +463,12 @@ func SourceMappingByIDTx(ctx context.Context, tx DBTX, id domain.SourceMappingID
 
 // -- quality profiles --------------------------------------------------------
 
-const profileCols = `id, code, display_name, expected_codec, expected_container, quality_json, version, enabled`
+const profileCols = `id, code, source_id, display_name, expected_codec, expected_container, quality_json, version, enabled`
 
 func scanProfile(row interface{ Scan(...any) error }) (domain.QualityProfile, error) {
 	var p domain.QualityProfile
 	var enabled int
-	err := row.Scan(&p.ID, &p.Code, &p.DisplayName, &p.ExpectedCodec, &p.ExpectedContainer,
+	err := row.Scan(&p.ID, &p.Code, &p.SourceID, &p.DisplayName, &p.ExpectedCodec, &p.ExpectedContainer,
 		&p.QualityJSON, &p.Version, &enabled)
 	if errors.Is(err, sql.ErrNoRows) {
 		return p, ErrNotFound
@@ -504,6 +504,29 @@ func (d *DB) ListProfiles(ctx context.Context) ([]domain.QualityProfile, error) 
 			return nil, err
 		}
 		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+// ListEnabledProfilesForSource returns generic profiles and profiles whose
+// allowlist contains sourceID. Apple Music therefore never selects the existing
+// WAV profile, while fixture, upload and licensed-remote tracks keep using it.
+func (d *DB) ListEnabledProfilesForSource(ctx context.Context, sourceID string) ([]domain.QualityProfile, error) {
+	rows, err := d.SQL.QueryContext(ctx, `SELECT `+profileCols+` FROM quality_profiles
+		WHERE enabled = 1 ORDER BY display_name`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []domain.QualityProfile{}
+	for rows.Next() {
+		p, err := scanProfile(rows)
+		if err != nil {
+			return nil, err
+		}
+		if p.SupportsSource(sourceID) {
+			out = append(out, p)
+		}
 	}
 	return out, rows.Err()
 }

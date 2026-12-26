@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import {
   Empty,
@@ -12,6 +12,20 @@ import {
   StateBadge,
   tagLabel,
 } from '../components/ui'
+import { Cover } from '../components/Cover'
+
+describe('Cover', () => {
+  it('renders same-origin artwork and restores initials after an image error', () => {
+    const { container } = render(<Cover title="Irresistable" src="/api/platform/v1/guest/tracks/trk_1/artwork" />)
+    const image = container.querySelector('img.cover-image')
+    expect(image).toHaveAttribute('src', '/api/platform/v1/guest/tracks/trk_1/artwork')
+    expect(container.querySelector('.cover-ink')).toBeNull()
+
+    fireEvent.error(image!)
+    expect(container.querySelector('img.cover-image')).toBeNull()
+    expect(container.querySelector('.cover-ink')).toHaveTextContent('IR')
+  })
+})
 
 describe('StateBadge', () => {
   it('renders localized labels for known states', () => {

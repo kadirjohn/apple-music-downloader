@@ -6,7 +6,7 @@ import { Button } from '../components/Button'
 import { BrandEmblem } from '../components/BrandMark'
 import { revealSiteBrand, useHomeResetSignal } from '../components/brandSession'
 import { Cover, Equalizer, setAmbience } from '../components/Cover'
-import { IconAlert, IconCheck, IconMic, IconPaste, IconSearch } from '../components/icons'
+import { IconAlert, IconCheck, IconPaste, IconSearch, IconShazam } from '../components/icons'
 import { RecognizePanel, traitBadges } from '../components/RecognizePanel'
 import { SearchSuggestions } from '../components/SearchSuggestions'
 import { transition } from '../components/theme'
@@ -255,7 +255,7 @@ export function PublicHome() {
               <Button
                 variant="ghost"
                 iconOnly
-                icon={<IconMic size={18} />}
+                icon={<IconShazam size={18} />}
                 aria-label="Şarkı tanı (Shazam)"
                 title="Şarkı tanı (Shazam)"
                 onClick={() => {

@@ -97,6 +97,7 @@ type RecognizeMatch struct {
 	Album        string  `json:"album,omitempty"`
 	ISRC         string  `json:"isrc,omitempty"`
 	AppleMusicID string  `json:"apple_music_id,omitempty"`
+	CoverURL     string  `json:"cover_url,omitempty"`
 	ArtworkURL   string  `json:"artwork_url,omitempty"`
 	OffsetSec    float64 `json:"offset_sec,omitempty"`
 }

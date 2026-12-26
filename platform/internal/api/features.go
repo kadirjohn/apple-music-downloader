@@ -236,7 +236,9 @@ func (s *Server) handleCatalogRecognize(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	var in recognizeRequest
-	if err := decodeJSON(r, &in); err != nil {
+	dec := json.NewDecoder(io.LimitReader(r.Body, 2<<20))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&in); err != nil {
 		writeError(w, r, http.StatusBadRequest, "bad_request", "Geçersiz ses verisi.")
 		return
 	}
@@ -312,6 +314,9 @@ func (s *Server) serveRecognize(w http.ResponseWriter, r *http.Request, in recog
 		editions = append(editions, toLiveSongDTO(ed))
 	}
 	match := res.Match
+	if match.ArtworkURL == "" && match.CoverURL != "" {
+		match.ArtworkURL = match.CoverURL
+	}
 	match.ArtworkURL = resolveAppleArtwork(match.ArtworkURL, 600)
 	writeJSON(w, r, http.StatusOK, map[string]any{
 		"matched":    res.Matched,

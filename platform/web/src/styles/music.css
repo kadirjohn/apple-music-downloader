@@ -1129,39 +1129,485 @@
   color: var(--text-dim);
 }
 
-.recognize-panel {
+/* -- Shazam recognition stage (modern Liquid Glass sonic canvas) ---------- */
+
+.recognize-panel.shazam-stage {
+  --amp: 0;
+  --b0: 0.28;
+  --b1: 0.28;
+  --b2: 0.28;
+  --b3: 0.28;
+  --b4: 0.28;
   height: auto;
-  border-radius: 24px;
+  border-radius: 28px;
   margin-top: var(--s-4);
   margin-bottom: var(--s-4);
+  animation: page-in 280ms var(--ease) backwards;
 }
-.recognize-inner {
+
+/* Clip internal ambient glow & sonar rings without putting overflow:hidden on [data-glass-host]. */
+.shazam-clip {
+  position: relative;
+  border-radius: inherit;
+  overflow: hidden;
+  isolation: isolate;
+}
+
+.shazam-aura {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  opacity: 0.35;
+  background:
+    radial-gradient(68% 72% at 50% 42%, rgba(28, 160, 255, 0.24) 0%, rgba(10, 118, 255, 0.08) 52%, transparent 78%);
+  transition: opacity 520ms var(--ease), transform 520ms var(--ease);
+}
+.shazam-stage.is-listening .shazam-aura {
+  opacity: 1;
+  background:
+    radial-gradient(76% 80% at 50% 40%, rgba(42, 186, 255, 0.42) 0%, rgba(0, 114, 255, 0.26) 46%, rgba(0, 62, 184, 0.1) 76%, transparent 100%);
+}
+.shazam-stage.is-matched .shazam-aura {
+  opacity: 0.72;
+  background:
+    radial-gradient(70% 80% at 18% 35%, color-mix(in srgb, var(--accent) 26%, transparent) 0%, transparent 72%);
+}
+:root[data-theme='light'] .shazam-stage.is-listening .shazam-aura {
+  background:
+    radial-gradient(78% 82% at 50% 40%, rgba(26, 168, 255, 0.28) 0%, rgba(0, 118, 255, 0.14) 50%, rgba(0, 92, 230, 0.04) 78%, transparent 100%);
+}
+
+.shazam-inner {
+  position: relative;
+  z-index: 1;
   display: flex;
   flex-direction: column;
   gap: var(--s-3);
-  padding: var(--s-4);
+  padding: var(--s-4) var(--s-5) var(--s-5);
 }
-.recognize-meter {
+
+.shazam-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-2);
+}
+
+.shazam-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 12px 5px 10px;
+  border-radius: var(--radius-pill);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  color: #4dc0ff;
+  background: rgba(14, 140, 255, 0.14);
+  border: 1px solid rgba(77, 192, 255, 0.24);
+}
+:root[data-theme='light'] .shazam-badge {
+  color: #006be6;
+  background: rgba(0, 122, 255, 0.1);
+  border-color: rgba(0, 122, 255, 0.2);
+}
+
+/* Centered sonic orb + radiating rings */
+.shazam-canvas {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s-4);
+  padding: var(--s-4) 0 var(--s-2);
+  text-align: center;
+}
+
+.shazam-orb-wrap {
+  position: relative;
+  width: 120px;
+  height: 120px;
+  display: grid;
+  place-items: center;
+  margin: 18px 0 12px;
+}
+
+.shazam-halo {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  pointer-events: none;
+  opacity: 0;
+  transform: scale(0.95);
+  transition: opacity 420ms var(--ease), transform 420ms var(--ease);
+}
+.shazam-halo.h1 {
+  background: rgba(56, 186, 255, 0.24);
+}
+.shazam-halo.h2 {
+  background: rgba(24, 154, 255, 0.16);
+}
+.shazam-halo.h3 {
+  background: rgba(12, 130, 255, 0.09);
+}
+
+/* Subtle idle breathing ring */
+.shazam-stage.is-idle .shazam-halo.h1 {
+  opacity: 0.5;
+  transform: scale(1.18);
+  animation: shazam-idle-breathe 3.2s ease-in-out infinite;
+}
+
+/* Active audio-reactive concentric halos (driven smoothly by --amp at 60fps) */
+.shazam-stage.is-listening .shazam-halo.h1 {
+  opacity: 0.9;
+  transform: scale(calc(1.22 + var(--amp) * 0.24));
+  transition: opacity 320ms var(--ease), transform 75ms linear;
+}
+.shazam-stage.is-listening .shazam-halo.h2 {
+  opacity: 0.78;
+  transform: scale(calc(1.58 + var(--amp) * 0.36));
+  transition: opacity 360ms var(--ease), transform 110ms linear;
+}
+.shazam-stage.is-listening .shazam-halo.h3 {
+  opacity: 0.62;
+  transform: scale(calc(2.02 + var(--amp) * 0.48));
+  transition: opacity 420ms var(--ease), transform 150ms linear;
+}
+.shazam-stage.is-listening[data-phase='expanding'] .shazam-halo.h2,
+.shazam-stage.is-listening[data-phase='tough'] .shazam-halo.h2 {
+  transform: scale(calc(1.72 + var(--amp) * 0.42));
+}
+.shazam-stage.is-listening[data-phase='expanding'] .shazam-halo.h3,
+.shazam-stage.is-listening[data-phase='tough'] .shazam-halo.h3 {
+  transform: scale(calc(2.26 + var(--amp) * 0.56));
+}
+
+/* Thin crisp sonar rings expanding outward across the stage (matches phone Shazam) */
+.shazam-sonar {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 1.5px solid rgba(152, 224, 255, 0.48);
+  pointer-events: none;
+  opacity: 0;
+  will-change: transform, opacity;
+  animation: shazam-sonar-wave 3.15s cubic-bezier(0.18, 0.65, 0.3, 1) infinite;
+}
+:root[data-theme='light'] .shazam-sonar {
+  border-color: rgba(0, 122, 255, 0.34);
+}
+.shazam-sonar.s2 {
+  animation-delay: 1.05s;
+}
+.shazam-sonar.s3 {
+  animation-delay: 2.1s;
+}
+
+/* The Shazam Glass Medallion Button */
+.shazam-orb {
+  position: relative;
+  z-index: 2;
+  width: 112px;
+  height: 112px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.34);
+  background: linear-gradient(155deg, #32bdff 0%, #0d84ff 52%, #0058e6 100%);
+  color: #ffffff;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  padding: 0;
+  box-shadow:
+    0 14px 36px rgba(0, 114, 255, 0.44),
+    0 4px 12px rgba(0, 0, 0, 0.22),
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.52),
+    inset 0 -6px 14px rgba(0, 42, 138, 0.36);
+  transition: transform 240ms var(--ease), box-shadow 260ms var(--ease);
+}
+.shazam-orb:hover {
+  transform: scale(1.045);
+  box-shadow:
+    0 18px 44px rgba(14, 136, 255, 0.54),
+    0 6px 16px rgba(0, 0, 0, 0.24),
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.62),
+    inset 0 -6px 14px rgba(0, 42, 138, 0.34);
+}
+.shazam-orb:active {
+  transform: scale(0.96);
+}
+.shazam-stage.is-listening .shazam-orb {
+  transform: scale(calc(1 + var(--amp) * 0.085));
+  transition: transform 80ms linear, box-shadow 260ms var(--ease);
+  box-shadow:
+    0 0 0 6px rgba(64, 188, 255, 0.22),
+    0 16px 42px rgba(0, 128, 255, 0.52),
+    inset 0 2px 2px rgba(255, 255, 255, 0.6),
+    inset 0 -6px 16px rgba(0, 48, 150, 0.34);
+}
+.shazam-orb-specular {
+  position: absolute;
+  inset: 4px 10px 54%;
+  border-radius: 50%;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.38) 0%, rgba(255, 255, 255, 0) 100%);
+  pointer-events: none;
+}
+.shazam-orb-mark {
+  position: relative;
+  z-index: 1;
+  filter: drop-shadow(0 2px 6px rgba(0, 42, 120, 0.32));
+}
+.shazam-stage.is-listening .shazam-orb-mark {
+  animation: shazam-mark-pulse 1.5s ease-in-out infinite;
+}
+
+/* Status area below orb */
+.shazam-status,
+.shazam-idle-copy {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  min-height: 92px;
+}
+
+/* Live 5-bar symmetrical FFT equalizer (Stage 1: Listening) */
+.shazam-eq {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 22px;
+  margin-bottom: 2px;
+}
+.shazam-eq .bar {
+  width: 3.5px;
+  height: 20px;
+  border-radius: 999px;
+  background: #ffffff;
+  transform-origin: center;
+  transition: transform 70ms linear;
+}
+:root[data-theme='light'] .shazam-eq .bar {
+  background: #0073f5;
+}
+.shazam-eq .bar.b0 { transform: scaleY(var(--b0)); }
+.shazam-eq .bar.b1 { transform: scaleY(var(--b1)); }
+.shazam-eq .bar.b2 { transform: scaleY(var(--b2)); }
+.shazam-eq .bar.b3 { transform: scaleY(var(--b3)); }
+.shazam-eq .bar.b4 { transform: scaleY(var(--b4)); }
+
+/* 5-dot fluid wave loader (Stages 2–4: Searching / Expanding / Final) */
+.shazam-dots {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 22px;
+  margin-bottom: 2px;
+}
+.shazam-dots span {
+  width: 5.5px;
+  height: 5.5px;
+  border-radius: 50%;
+  background: #ffffff;
+  opacity: 0.35;
+  animation: shazam-dot-wave 1.15s ease-in-out infinite;
+}
+:root[data-theme='light'] .shazam-dots span {
+  background: #0073f5;
+}
+.shazam-dots span:nth-child(2) { animation-delay: 0.14s; }
+.shazam-dots span:nth-child(3) { animation-delay: 0.28s; }
+.shazam-dots span:nth-child(4) { animation-delay: 0.42s; }
+.shazam-dots span:nth-child(5) { animation-delay: 0.56s; }
+
+/* Smooth vertical phrase crossfade (only on stage transition, zero flicker) */
+.shazam-phrase {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  animation: shazam-phrase-in 340ms var(--ease) both;
+}
+
+.shazam-title {
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--text);
+}
+.shazam-sub {
+  font-size: 13.5px;
+  color: var(--text-dim);
+  max-width: 340px;
+}
+
+.shazam-cancel-link {
+  margin-top: 6px;
+  padding: 5px 14px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--surface-2) 60%, transparent);
+  color: var(--text-dim);
+  font: 600 12.5px / 1 var(--font-sans);
+  cursor: pointer;
+  transition: color 160ms var(--ease), background 160ms var(--ease), border-color 160ms var(--ease);
+}
+.shazam-cancel-link:hover {
+  color: var(--text);
+  border-color: var(--border-strong);
+  background: color-mix(in srgb, var(--surface-3) 76%, transparent);
+}
+
+.shazam-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+  margin-top: var(--s-2);
+}
+
+/* Clean No-Result Card */
+.shazam-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 8px;
+  padding: var(--s-5) var(--s-3) var(--s-4);
+  animation: shazam-phrase-in 300ms var(--ease) both;
+}
+.shazam-empty-icon {
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  margin-bottom: 4px;
+  font-size: 26px;
+  font-weight: 800;
+  color: #ffffff;
+  background: linear-gradient(155deg, #2cb4ff 0%, #0072ff 100%);
+  box-shadow: 0 10px 24px rgba(0, 114, 255, 0.3);
+}
+
+/* Celebratory Match Result */
+.shazam-matched {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-3);
+  animation: shazam-phrase-in 320ms var(--ease) both;
+}
+.shazam-hero-match {
+  display: flex;
+  align-items: center;
+  gap: var(--s-4);
+  padding: var(--s-3);
+  border-radius: 20px;
+  background: color-mix(in srgb, var(--surface-2) 72%, transparent);
+  border: 1px solid var(--border);
+}
+.shazam-hero-match .cover {
+  width: 72px;
+  height: 72px;
+  border-radius: 14px;
+}
+.shazam-hero-meta {
   flex: 1;
-  min-width: 120px;
-  height: 8px;
-  border-radius: var(--radius-pill);
-  background: color-mix(in srgb, var(--text) 10%, transparent);
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.shazam-match-kicker {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #4dc0ff;
+}
+:root[data-theme='light'] .shazam-match-kicker {
+  color: #006be6;
+}
+.shazam-hero-title {
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--text);
   overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.recognize-meter > span {
-  display: block;
-  width: 100%;
-  height: 100%;
-  border-radius: var(--radius-pill);
-  background: linear-gradient(90deg, #ff5470, #fa233b);
-  transform-origin: left center;
-  transition: transform 90ms linear;
+.shazam-hero-sub {
+  font-size: 13.5px;
+  color: var(--text-dim);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
+.shazam-hero-cta {
+  flex: none;
+}
+.shazam-match-footer {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  flex-wrap: wrap;
+}
+
 .recognize-matches {
   display: flex;
   flex-direction: column;
   gap: 4px;
+}
+
+@keyframes shazam-idle-breathe {
+  0%, 100% { transform: scale(1.14); opacity: 0.42; }
+  50% { transform: scale(1.26); opacity: 0.68; }
+}
+@keyframes shazam-sonar-wave {
+  0% { transform: scale(1); opacity: 0.56; }
+  72% { opacity: 0.16; }
+  100% { transform: scale(3.55); opacity: 0; }
+}
+@keyframes shazam-mark-pulse {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.06); }
+}
+@keyframes shazam-dot-wave {
+  0%, 80%, 100% { opacity: 0.3; transform: scale(0.85); }
+  40% { opacity: 1; transform: scale(1.18); }
+}
+@keyframes shazam-phrase-in {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@media (max-width: 600px) {
+  .shazam-inner {
+    padding: var(--s-3) var(--s-4) var(--s-4);
+  }
+  .shazam-orb-wrap {
+    width: 108px;
+    height: 108px;
+  }
+  .shazam-orb {
+    width: 100px;
+    height: 100px;
+  }
+  .shazam-hero-match {
+    flex-wrap: wrap;
+  }
+  .shazam-hero-cta {
+    width: 100%;
+  }
+  .shazam-hero-cta > * {
+    width: 100%;
+  }
 }
 .glass-progress-dot {
   width: 7px;

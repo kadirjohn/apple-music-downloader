@@ -6,7 +6,6 @@ import { Button } from '../components/Button'
 import { BrandEmblem } from '../components/BrandMark'
 import { Cover, Equalizer, setAmbience } from '../components/Cover'
 import { IconAlert, IconCheck, IconPaste, IconSearch } from '../components/icons'
-import { PHONE, useMedia } from '../components/Shell'
 import { transition } from '../components/theme'
 import { Empty, TrackListSkeleton, clockDuration } from '../components/ui'
 import { levelOf } from '../downloads/DownloadButton'
@@ -103,7 +102,7 @@ export function PublicHome() {
   return (
     <>
       <div className={`hero ${searched ? 'is-searching' : ''}`}>
-        <div>
+        <div className="hero-copy">
           {/* The heading stays while results are shown: a page that loses its title reads
               like another site. */}
           <h1>Keep it offline</h1>
@@ -203,12 +202,11 @@ export function PublicHome() {
 }
 
 /**
- * What the page does, shown once: a sleeve that fills with colour as a file does, then rests.
- * It is not drawn on phones, where the search field is the whole first screen.
+ * What the page does, shown once: a single sleeve that fills with colour as a file does, then rests.
+ * Responsive placement is handled purely in CSS so crossing a breakpoint never alters hook order.
  */
 function Sleeve() {
   const [level, setLevel] = useState<number | undefined>(0)
-  const narrow = useMedia('(max-width: 900px)') || useMedia(PHONE)
   useEffect(() => {
     const fill = window.setTimeout(() => setLevel(1), 350)
     const rest = window.setTimeout(() => setLevel(undefined), 2600)
@@ -217,11 +215,8 @@ function Sleeve() {
       window.clearTimeout(rest)
     }
   }, [])
-  if (narrow) return null
   return (
     <div className="hero-sleeves" aria-hidden="true">
-      <span />
-      <span />
       <Cover title="" ink={<BrandEmblem size={204} animated />} level={level} className="hero-sleeve" />
     </div>
   )

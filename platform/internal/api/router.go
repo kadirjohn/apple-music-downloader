@@ -68,6 +68,9 @@ type Server struct {
 	Guests     GuestWorkspace
 	GuestMain  GuestCatalog
 	GuestFiles GuestFileStore
+	// GuestLinks reports whether a visitor may bring a new song by its Apple Music link.
+	// It only describes the deployment to the operator; GuestMain decides.
+	GuestLinks bool
 	// Progress reports live in-flight progress for running acquisition jobs.
 	Progress *queue.ProgressTracker
 	// PublicBase is the canonical origin for shareable links. It is deliberately not

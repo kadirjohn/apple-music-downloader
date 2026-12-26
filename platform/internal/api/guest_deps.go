@@ -13,6 +13,7 @@ import (
 // The method set is exactly what the HTTP layer needs — nothing broader.
 type GuestWorkspace interface {
 	ResumeOrIssue(ctx context.Context, token string, generation int64) (guest.Session, error)
+	SessionLive(ctx context.Context, token string, generation int64) bool
 	Authenticate(ctx context.Context, token, csrf string) (guest.Session, error)
 	RotateCSRF(ctx context.Context, sessionID string) (string, error)
 	Allow(ctx context.Context, scope, key string, window time.Duration, limit int) (bool, error)
@@ -28,6 +29,7 @@ type GuestWorkspace interface {
 	Cancel(ctx context.Context, sessionID, requestID string) (guest.Request, error)
 	MarkFailed(ctx context.Context, requestID, code string) error
 	ExpireOverdue(ctx context.Context) ([]string, error)
+	FailEndedJobs(ctx context.Context) error
 	DetachAndExpire(ctx context.Context, requestID string) error
 
 	IssueGrant(ctx context.Context, sessionID, requestID string) (guest.Grant, error)

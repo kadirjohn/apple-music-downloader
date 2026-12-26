@@ -483,11 +483,14 @@ type Event struct {
 // never disagree. The numeric fields are guest budgets and are independent of the
 // member storage decisions.
 type AccessSettings struct {
-	LoginRequired        bool  `json:"login_required"`
-	GuestMaxActive       int   `json:"guest_max_active"`
-	GuestDailyLimit      int   `json:"guest_daily_limit"`
-	GuestReadyTTLSeconds int   `json:"guest_ready_ttl_seconds"`
-	Version              int64 `json:"version"`
+	LoginRequired        bool `json:"login_required"`
+	GuestMaxActive       int  `json:"guest_max_active"`
+	GuestDailyLimit      int  `json:"guest_daily_limit"`
+	GuestReadyTTLSeconds int  `json:"guest_ready_ttl_seconds"`
+	// GuestOpenUntil closes guest access by itself; nil leaves it open until an operator
+	// closes it. Readers never see a passed deadline: they get LoginRequired instead.
+	GuestOpenUntil *time.Time `json:"guest_open_until"`
+	Version        int64      `json:"version"`
 }
 
 // GuestMode reports whether unauthenticated visitors may search and download.

@@ -312,6 +312,37 @@ func (s *Store) ExpireOverdue(ctx context.Context) ([]string, error) {
 	return ids, nil
 }
 
+// FailEndedJobs ends every queued request whose shared job is over. The worker and the
+// operator end jobs in the platform database and never write here, so this is where a
+// visitor's request learns about it. A finished job counts too: publishing marks its
+// requests ready first, so one still queued joined too late to get a file.
+func (s *Store) FailEndedJobs(ctx context.Context) error {
+	queued, err := s.QueuedRequests(ctx, 200)
+	if err != nil {
+		return err
+	}
+	for _, req := range queued {
+		if req.JobID == "" {
+			continue
+		}
+		var state, code string
+		err := s.main.SQL().QueryRowContext(ctx,
+			`SELECT state, last_error_code FROM acquisition_jobs WHERE id = ?`, string(req.JobID)).Scan(&state, &code)
+		if errors.Is(err, sql.ErrNoRows) {
+			state = string(domain.JobFailed)
+		} else if err != nil {
+			return err
+		}
+		switch domain.JobState(state) {
+		case domain.JobFailed, domain.JobCancelled, domain.JobReady:
+			if err := s.MarkFailed(ctx, req.ID, code); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 // -- grants ----------------------------------------------------------------
 
 // Grant is a minted download permission.
@@ -366,25 +397,37 @@ func (s *Store) IssueGrant(ctx context.Context, sessionID, requestID string) (Gr
 // returns the request plus the transfer id so the caller can record completion.
 func (s *Store) PrepareGrant(ctx context.Context, token string, metadataRange string) (Request, domain.LeaseID, error) {
 	now := s.now()
+	// The link carries no cookie, so the session gate never saw this request.
+	settings, err := s.main.AccessSettings(ctx)
+	if err != nil {
+		return Request{}, "", err
+	}
+	if settings.LoginRequired {
+		return Request{}, "", ErrDisabled
+	}
+	current, err := s.main.GuestGeneration(ctx)
+	if err != nil {
+		return Request{}, "", err
+	}
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
 
 	var (
 		grantID, sessionID, requestID string
-		expiresMS                     int64
+		expiresMS, generation         int64
 		revoked                       sql.NullInt64
 	)
-	err := s.guestDB.QueryRowContext(ctx, `
-		SELECT id, session_id, request_id, expires_at, revoked_at
+	err = s.guestDB.QueryRowContext(ctx, `
+		SELECT id, session_id, request_id, expires_at, generation, revoked_at
 		FROM guest_grants WHERE token_hash = ?`, hashToken(token)).
-		Scan(&grantID, &sessionID, &requestID, &expiresMS, &revoked)
+		Scan(&grantID, &sessionID, &requestID, &expiresMS, &generation, &revoked)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Request{}, "", ErrNotFound
 	}
 	if err != nil {
 		return Request{}, "", err
 	}
-	if revoked.Valid || !now.Before(timeOfMS(expiresMS)) {
+	if revoked.Valid || generation != current || !now.Before(timeOfMS(expiresMS)) {
 		return Request{}, "", ErrExpired
 	}
 	req, err := requestByID(ctx, s.guestDB, requestID)

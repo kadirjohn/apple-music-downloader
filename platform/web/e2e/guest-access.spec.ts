@@ -82,20 +82,25 @@ test.describe('public access', () => {
     await expect(page.getByRole('heading', { name: 'Paylaşılacak bağlantı' })).toBeVisible()
     await expect(page.getByRole('heading', { name: 'Misafir dosyaları' })).toBeVisible()
 
-    const toggle = page.getByRole('switch', { name: 'Giriş zorunlu' })
-    await expect(toggle).toBeChecked()
+    const toggle = page.getByRole('switch', { name: 'Girişsiz indirme' })
+    await expect(toggle).not.toBeChecked()
 
     const save = page.getByRole('button', { name: 'Kaydet' })
     // Nothing changed yet, so saving is not offered.
     await expect(save).toBeDisabled()
 
-    await flip(page, 'Giriş zorunlu')
-    await expect(toggle).not.toBeChecked()
+    await flip(page, 'Girişsiz indirme')
+    await expect(toggle).toBeChecked()
+    // Opening is temporary unless the operator says otherwise.
+    const duration = page.getByLabel('Açık kalma süresi')
+    await expect(duration).toHaveValue('86400')
+    await duration.selectOption({ label: '1 saat' })
     await expect(save).toBeEnabled()
     await expect(page.getByText(/parça misafirlere açık|hiçbir parça/)).toBeVisible()
 
     await save.click()
     await expect(page.getByText('Erişim ayarı kaydedildi')).toBeVisible()
+    await expect(duration.locator('option:checked')).toHaveText(/kapanır$/)
 
     // The effect is real: an anonymous visitor now gets a session.
     //
@@ -127,7 +132,7 @@ test.describe('public access', () => {
     await expect(page).not.toHaveURL(/\/login/)
 
     await page.goto('/admin/access')
-    await flip(page, 'Giriş zorunlu')
+    await flip(page, 'Girişsiz indirme')
 
     // Someone else saves first, so this page's version is now behind.
     await setAccess(request, false)
@@ -135,7 +140,7 @@ test.describe('public access', () => {
     await page.getByRole('button', { name: 'Kaydet' }).click()
     await expect(page.getByText(/başka bir yerde değiştirildi/i)).toBeVisible()
     // The draft is preserved, not silently discarded.
-    await expect(page.getByRole('switch', { name: 'Giriş zorunlu' })).not.toBeChecked()
+    await expect(page.getByRole('switch', { name: 'Girişsiz indirme' })).toBeChecked()
   })
 
   test('the public page is usable without an account and never shows member chrome', async ({ page, request }) => {

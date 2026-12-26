@@ -46,6 +46,7 @@ type guestJanitorStore interface {
 	OpenTransfers(ctx context.Context, requestID string) (int, error)
 	DetachAndExpire(ctx context.Context, requestID string) error
 	PurgeExpired(ctx context.Context) (sessions, requests int64, err error)
+	FailEndedJobs(ctx context.Context) error
 	SQL() *sql.DB
 }
 
@@ -241,6 +242,11 @@ func (j *Janitor) runGuest(ctx context.Context) (int, error) {
 		if err := j.Guests.DetachAndExpire(ctx, req.ID); err != nil {
 			return removed, err
 		}
+	}
+
+	// A visitor who left never asks again, so their requests learn the outcome here.
+	if err := j.Guests.FailEndedJobs(ctx); err != nil {
+		j.log().Warn("guest requests of ended jobs", "error", err)
 	}
 
 	// 3. Expire requests whose deadline the sweep above already passed but whose file was

@@ -143,26 +143,6 @@ export function PublicHome() {
         </div>
       )}
 
-      {!searched && (
-        <>
-          <ol className="steps">
-            <li>
-              <strong>Ara</strong>
-              <span>Parça adı, sanatçı ya da tek bir Apple Music bağlantısı.</span>
-            </li>
-            <li>
-              <strong>İndir</strong>
-              <span>Bir kez bas. Hazırlanınca dosya kendiliğinden iner.</span>
-            </li>
-            <li>
-              <strong>Bu cihazda kalsın</strong>
-              <span>Bir kopya bu tarayıcıda saklanır; internetsiz dinler, yeniden indirirsin.</span>
-            </li>
-          </ol>
-          <p>Hesap gerekmez. Yalnızca paylaşıma açılmış parçalar listelenir.</p>
-        </>
-      )}
-
       {searching && !results && <TrackListSkeleton rows={5} />}
 
       {results && results.length > 0 && (

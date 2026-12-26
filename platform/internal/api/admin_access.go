@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/kadirjohn/amdl-platform/internal/db"
 	"github.com/kadirjohn/amdl-platform/internal/domain"
@@ -32,21 +33,26 @@ func (s *Server) handleAdminAccessGet(w http.ResponseWriter, r *http.Request) {
 		"guest_max_active":        settings.GuestMaxActive,
 		"guest_daily_limit":       settings.GuestDailyLimit,
 		"guest_ready_ttl_seconds": settings.GuestReadyTTLSeconds,
+		"guest_open_until":        settings.GuestOpenUntil,
 		"version":                 settings.Version,
 		"eligible_track_count":    eligible,
 		"share_url":               shareURL,
 		"local_only":              isLocalHost(base),
+		"guest_links":             s.GuestLinks,
 	})
 }
 
 // accessPut is the documented request body. Pointers distinguish "absent" from "false",
 // so a partial PUT cannot accidentally disable a login requirement by omission.
 type accessPut struct {
-	LoginRequired        *bool  `json:"login_required"`
-	GuestMaxActive       *int   `json:"guest_max_active"`
-	GuestDailyLimit      *int   `json:"guest_daily_limit"`
-	GuestReadyTTLSeconds *int   `json:"guest_ready_ttl_seconds"`
-	Version              *int64 `json:"version"`
+	LoginRequired        *bool `json:"login_required"`
+	GuestMaxActive       *int  `json:"guest_max_active"`
+	GuestDailyLimit      *int  `json:"guest_daily_limit"`
+	GuestReadyTTLSeconds *int  `json:"guest_ready_ttl_seconds"`
+	// GuestOpenSeconds is a duration, not a time, so the deadline never depends on the
+	// browser's clock. Zero opens without a deadline; absent keeps the current one.
+	GuestOpenSeconds *int64 `json:"guest_open_seconds"`
+	Version          *int64 `json:"version"`
 }
 
 // handleAdminAccessPut saves the policy under a compare-and-swap.
@@ -77,6 +83,23 @@ func (s *Server) handleAdminAccessPut(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusBadRequest, "bad_request", msg)
 		return
 	}
+	switch {
+	case next.LoginRequired:
+	case in.GuestOpenSeconds == nil:
+		current, err := s.DB.AccessSettings(r.Context())
+		if err != nil {
+			s.serverError(w, r, err)
+			return
+		}
+		next.GuestOpenUntil = current.GuestOpenUntil
+	case *in.GuestOpenSeconds == 0:
+	case *in.GuestOpenSeconds < 60 || *in.GuestOpenSeconds > 30*24*3600:
+		writeError(w, r, http.StatusBadRequest, "bad_request", "Açık kalma süresi 1 dakika ile 30 gün arasında olmalı.")
+		return
+	default:
+		until := time.Now().UTC().Add(time.Duration(*in.GuestOpenSeconds) * time.Second).Truncate(time.Second)
+		next.GuestOpenUntil = &until
+	}
 	expected := int64(0)
 	if in.Version != nil {
 		expected = *in.Version
@@ -96,6 +119,7 @@ func (s *Server) handleAdminAccessPut(w http.ResponseWriter, r *http.Request) {
 					"guest_max_active":        current.GuestMaxActive,
 					"guest_daily_limit":       current.GuestDailyLimit,
 					"guest_ready_ttl_seconds": current.GuestReadyTTLSeconds,
+					"guest_open_until":        current.GuestOpenUntil,
 					"version":                 current.Version,
 				},
 			})
@@ -112,6 +136,7 @@ func (s *Server) handleAdminAccessPut(w http.ResponseWriter, r *http.Request) {
 		"guest_max_active":        saved.GuestMaxActive,
 		"guest_daily_limit":       saved.GuestDailyLimit,
 		"guest_ready_ttl_seconds": saved.GuestReadyTTLSeconds,
+		"guest_open_until":        saved.GuestOpenUntil,
 		"version":                 saved.Version,
 	})
 }

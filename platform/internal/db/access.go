@@ -31,16 +31,25 @@ func sanitizeAccess(in partialAccess) domain.AccessSettings {
 	if in.GuestReadyTTLSeconds != nil && *in.GuestReadyTTLSeconds > 0 {
 		out.GuestReadyTTLSeconds = *in.GuestReadyTTLSeconds
 	}
+	if !out.LoginRequired && in.GuestOpenUntil != nil {
+		if NowMS() >= *in.GuestOpenUntil {
+			out.LoginRequired = true
+		} else {
+			until := MS(*in.GuestOpenUntil)
+			out.GuestOpenUntil = &until
+		}
+	}
 	return out
 }
 
 // partialAccess distinguishes "absent" from "false": a pointer per field means a row
 // that omits `login_required` keeps the fail-closed default rather than reading false.
 type partialAccess struct {
-	LoginRequired        *bool `json:"login_required"`
-	GuestMaxActive       *int  `json:"guest_max_active"`
-	GuestDailyLimit      *int  `json:"guest_daily_limit"`
-	GuestReadyTTLSeconds *int  `json:"guest_ready_ttl_seconds"`
+	LoginRequired        *bool  `json:"login_required"`
+	GuestMaxActive       *int   `json:"guest_max_active"`
+	GuestDailyLimit      *int   `json:"guest_daily_limit"`
+	GuestReadyTTLSeconds *int   `json:"guest_ready_ttl_seconds"`
+	GuestOpenUntil       *int64 `json:"guest_open_until,omitempty"`
 }
 
 // AccessSettings reads the current public-access policy. An absent row is not an
@@ -104,7 +113,13 @@ func (d *DB) SetAccessSettings(ctx context.Context, in domain.AccessSettings, ac
 			return ErrStaleVersion
 		}
 		next := current + 1
+		var openUntil *int64
+		if !in.LoginRequired && in.GuestOpenUntil != nil {
+			ms := ToMS(*in.GuestOpenUntil)
+			openUntil = &ms
+		}
 		payload, mErr := json.Marshal(partialAccess{
+			GuestOpenUntil:       openUntil,
 			LoginRequired:        &in.LoginRequired,
 			GuestMaxActive:       &in.GuestMaxActive,
 			GuestDailyLimit:      &in.GuestDailyLimit,

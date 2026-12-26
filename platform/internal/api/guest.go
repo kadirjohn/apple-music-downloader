@@ -102,6 +102,12 @@ func (s *Server) withGuest(mutating bool, next http.HandlerFunc) http.HandlerFun
 			// A read still requires a live identity, but it may resume one. A cookie minted
 			// under a previous access generation is replaced rather than silently continuing:
 			// closing and reopening guest mode must give the visitor a clean slate.
+			// Minting is charged like the session endpoint, or reads without a cookie would
+			// be a free way to grow the workspace.
+			if !s.Guests.SessionLive(r.Context(), token, gen) && !s.allowGuestSession(r) {
+				writeError(w, r, http.StatusTooManyRequests, "rate_limited", guestMessage("rate_limited"))
+				return
+			}
 			sess, err = s.Guests.ResumeOrIssue(r.Context(), token, gen)
 			if err != nil {
 				s.writeGuestError(w, r, err)
@@ -111,6 +117,12 @@ func (s *Server) withGuest(mutating bool, next http.HandlerFunc) http.HandlerFun
 		}
 		next(w, r.WithContext(context.WithValue(r.Context(), ctxGuestSession, sess)))
 	}
+}
+
+// allowGuestSession spends one unit of the caller's network budget for new sessions.
+func (s *Server) allowGuestSession(r *http.Request) bool {
+	ok, err := s.Guests.Allow(r.Context(), guest.ScopeNetworkAdmit+":session", s.clientKey(r), time.Hour, 120)
+	return err == nil && ok
 }
 
 // isJSONRequest enforces the client contract: a JSON content type plus the app's own
@@ -153,8 +165,7 @@ func (s *Server) handleGuestSession(w http.ResponseWriter, r *http.Request) {
 	}
 	// A network-scoped budget bounds session minting, so clearing cookies in a loop does
 	// not become an unbounded write path.
-	ok, err := s.Guests.Allow(r.Context(), guest.ScopeNetworkAdmit+":session", s.clientKey(r), time.Hour, 120)
-	if err != nil || !ok {
+	if !s.allowGuestSession(r) {
 		writeError(w, r, http.StatusTooManyRequests, "rate_limited", guestMessage("rate_limited"))
 		return
 	}
@@ -300,6 +311,7 @@ func (s *Server) handleGuestCreateRequest(w http.ResponseWriter, r *http.Request
 		writeError(w, r, http.StatusTooManyRequests, "rate_limited", guestMessage("rate_limited"))
 		return
 	}
+	_ = s.Guests.FailEndedJobs(r.Context())
 	active, err := s.Guests.CountActive(r.Context(), sess.ID)
 	if err != nil {
 		s.writeGuestError(w, r, err)
@@ -382,6 +394,7 @@ func (s *Server) handleGuestCreateRequest(w http.ResponseWriter, r *http.Request
 func (s *Server) handleGuestListRequests(w http.ResponseWriter, r *http.Request) {
 	sess := guestSessionOf(r)
 	_, _ = s.Guests.ExpireOverdue(r.Context())
+	_ = s.Guests.FailEndedJobs(r.Context())
 	list, err := s.Guests.List(r.Context(), sess.ID)
 	if err != nil {
 		s.writeGuestError(w, r, err)
@@ -399,6 +412,7 @@ func (s *Server) handleGuestListRequests(w http.ResponseWriter, r *http.Request)
 func (s *Server) handleGuestGetRequest(w http.ResponseWriter, r *http.Request) {
 	sess := guestSessionOf(r)
 	_, _ = s.Guests.ExpireOverdue(r.Context())
+	_ = s.Guests.FailEndedJobs(r.Context())
 	req, err := s.Guests.Get(r.Context(), sess.ID, r.PathValue("request_id"))
 	if err != nil {
 		s.writeGuestError(w, r, err)

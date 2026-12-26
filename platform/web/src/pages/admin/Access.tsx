@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ApiError } from '../../api/client'
-import { adminApi } from '../../api/endpoints'
+import { adminApi, type AccessSettings } from '../../api/endpoints'
 import { refreshStatus } from '../../api/status'
 import { Button } from '../../components/Button'
 import { ErrorBanner, Skeleton } from '../../components/ui'
@@ -21,26 +21,28 @@ import { copy } from '../../share'
  * opening public access a side effect of a typo; here nothing is stored until Save, and
  * Save is disabled unless something changed.
  */
-interface AccessSettings {
-  login_required: boolean
-  guest_max_active: number
-  guest_daily_limit: number
-  guest_ready_ttl_seconds: number
-  version: number
-  eligible_track_count: number
-  share_url: string
-  local_only: boolean
-}
-
 const ADVANCED_LIMITS = {
   guest_max_active: { min: 1, max: 10 },
   guest_daily_limit: { min: 1, max: 500 },
   guest_ready_ttl_seconds: { min: 60, max: 3600 },
 }
 
+const DAY = 86_400
+const OPEN_FOR = [
+  { seconds: 3_600, label: '1 saat' },
+  { seconds: 6 * 3_600, label: '6 saat' },
+  { seconds: DAY, label: '24 saat' },
+  { seconds: 7 * DAY, label: '7 gün' },
+  { seconds: 0, label: 'Ben kapatana kadar' },
+]
+
+const closing = new Intl.DateTimeFormat('tr-TR', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })
+
 export function Access() {
   const [saved, setSaved] = useState<AccessSettings | null>(null)
   const [draft, setDraft] = useState<AccessSettings | null>(null)
+  // A duration counted from Save; null keeps the deadline that is already stored.
+  const [openFor, setOpenFor] = useState<number | null>(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [showAdvanced, setShowAdvanced] = useState(false)
@@ -50,6 +52,7 @@ export function Access() {
       const res = await adminApi.access()
       setSaved(res)
       setDraft(res)
+      setOpenFor(null)
       setError('')
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Erişim ayarı yüklenemedi.')
@@ -64,6 +67,7 @@ export function Access() {
     saved &&
       draft &&
       (saved.login_required !== draft.login_required ||
+        (!draft.login_required && openFor !== null) ||
         saved.guest_max_active !== draft.guest_max_active ||
         saved.guest_daily_limit !== draft.guest_daily_limit ||
         saved.guest_ready_ttl_seconds !== draft.guest_ready_ttl_seconds),
@@ -71,6 +75,11 @@ export function Access() {
 
   function patch(part: Partial<AccessSettings>) {
     setDraft((d) => (d ? { ...d, ...part } : d))
+  }
+
+  function setOpen(open: boolean) {
+    patch({ login_required: !open })
+    setOpenFor(open && saved?.login_required ? DAY : null)
   }
 
   async function save() {
@@ -90,11 +99,13 @@ export function Access() {
         guest_max_active: draft.guest_max_active,
         guest_daily_limit: draft.guest_daily_limit,
         guest_ready_ttl_seconds: draft.guest_ready_ttl_seconds,
+        ...(!draft.login_required && openFor !== null ? { guest_open_seconds: openFor } : {}),
         version: saved.version,
       })
       // Confirm only after the server reported the persisted version.
       setSaved({ ...saved, ...next })
       setDraft({ ...saved, ...next })
+      setOpenFor(null)
       notify('Erişim ayarı kaydedildi')
       refreshStatus()
     } catch (err) {
@@ -121,7 +132,7 @@ export function Access() {
   if (!saved || !draft) return <Skeleton lines={5} />
 
   const guestMode = !draft.login_required
-  const shareable = guestMode && draft.eligible_track_count > 0
+  const shareable = guestMode && (draft.guest_links || draft.eligible_track_count > 0)
 
   return (
     <div className="stack">
@@ -134,25 +145,46 @@ export function Access() {
       <div className="card stack">
         <div className="toggle-row">
           <Toggle
-            label="Giriş zorunlu"
-            description={
-              draft.login_required
-                ? 'Yalnızca giriş yapanlar arayıp indirebilir.'
-                : 'Bağlantıyı açan herkes izinli parçaları hesap açmadan indirebilir.'
-            }
-            checked={draft.login_required}
-            onChange={(on) => patch({ login_required: on })}
+            label="Girişsiz indirme"
+            description={guestMode ? 'Siteyi açan herkes hesap açmadan indirebilir.' : 'Yalnızca giriş yapanlar indirebilir.'}
+            checked={guestMode}
+            onChange={setOpen}
           />
         </div>
 
-        {!draft.login_required && (
+        {guestMode && (
+          <div className="field-grid">
+            <label>
+              Açık kalma süresi
+              <select
+                value={openFor ?? 'keep'}
+                onChange={(e) => setOpenFor(e.target.value === 'keep' ? null : Number(e.target.value))}
+              >
+                {!saved.login_required && (
+                  <option value="keep">
+                    {saved.guest_open_until ? `${closing.format(new Date(saved.guest_open_until))} kapanır` : 'Ben kapatana kadar'}
+                  </option>
+                )}
+                {OPEN_FOR.filter((o) => o.seconds > 0 || saved.login_required || saved.guest_open_until).map((o) => (
+                  <option key={o.seconds} value={o.seconds}>
+                    {o.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+        )}
+
+        {guestMode && (
           <div className="banner info" role="status">
             <span>
-              {draft.eligible_track_count > 0
-                ? `${draft.eligible_track_count} parça misafirlere açık. Diğer parçalar görünmez.`
-                : 'Şu anda hiçbir parça misafirlere açık değil. Haklar sayfasından en az bir parçaya izin verin.'}
+              {draft.guest_links
+                ? `Apple Music şarkı bağlantısı yapıştıran herkes indirebilir. Aramada ${draft.eligible_track_count} parça misafirlere açık.`
+                : draft.eligible_track_count > 0
+                  ? `${draft.eligible_track_count} parça misafirlere açık. Diğer parçalar görünmez.`
+                  : 'Şu anda hiçbir parça misafirlere açık değil. Haklar sayfasından en az bir parçaya izin verin.'}
             </span>
-            {draft.eligible_track_count === 0 && (
+            {!draft.guest_links && draft.eligible_track_count === 0 && (
               <Link to="/admin/rights">Haklar sayfasına git</Link>
             )}
           </div>
@@ -265,7 +297,7 @@ export function Access() {
           Kaydet
         </Button>
         {dirty && (
-          <Button variant="ghost" onClick={() => setDraft(saved)} disabled={busy}>
+          <Button variant="ghost" onClick={() => { setDraft(saved); setOpenFor(null) }} disabled={busy}>
             Vazgeç
           </Button>
         )}

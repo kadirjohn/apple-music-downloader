@@ -61,6 +61,16 @@ func (s *Store) ResumeOrIssue(ctx context.Context, token string, settingsGenerat
 	return s.issue(ctx, settingsGeneration, now)
 }
 
+// SessionLive reports whether ResumeOrIssue would keep this cookie's session rather than
+// mint a new one, so the caller can charge minting to the network budget first.
+func (s *Store) SessionLive(ctx context.Context, token string, settingsGeneration int64) bool {
+	if token == "" {
+		return false
+	}
+	sess, err := s.sessionByToken(ctx, token)
+	return err == nil && sess.Generation == settingsGeneration && s.now().Before(sess.ExpiresAt)
+}
+
 // issue creates a session row and returns its plaintext token exactly once.
 func (s *Store) issue(ctx context.Context, generation int64, now time.Time) (Session, error) {
 	token := newToken()

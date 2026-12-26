@@ -121,7 +121,7 @@ members untouched.
   missing file. A second download reads from IndexedDB and contacts no server. The only
   ceiling is 64 MiB per file, and hitting it costs the browser copy, never the download.
 
-To try it: sign in, open **Yönetim → Erişim**, turn *Giriş zorunlu* off and save. The
+To try it: sign in, open **Yönetim → Erişim**, turn *Girişsiz indirme* on, choose how long it stays open and save. The
 share link is shown on the same screen and only the tracks marked for guest download
 appear on it.
 

@@ -362,8 +362,8 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		WebDir: cfg.WebDir, SecureCookies: cfg.SecureCookies || cfg.IsProduction(),
 		TrustedProxies:  cfg.TrustedProxies,
 		WakeAcquisition: wakeFn, TelegramStore: tgStore, Vault: vault,
-		PublicBase: cfg.PublicBase(),
-		Guests:     guestStore, GuestMain: guestSrc, GuestFiles: guestPublisher, Progress: progressTracker,
+		PublicBase: cfg.PublicBase(), GuestLinks: cfg.AMDLProviderGuestDownloads,
+		Guests: guestStore, GuestMain: guestSrc, GuestFiles: guestPublisher, Progress: progressTracker,
 		Ingest: &ingest.Service{DB: d, Staging: staging, MaxBytes: cfg.MaxStagingFileBytes, Now: utcNow},
 	})
 

@@ -68,10 +68,14 @@ export interface AccessSettings {
   guest_max_active: number
   guest_daily_limit: number
   guest_ready_ttl_seconds: number
+  /** When guest access closes by itself; null while it has no deadline. */
+  guest_open_until: string | null
   version: number
   eligible_track_count: number
   share_url: string
   local_only: boolean
+  /** Visitors may bring a new song by its Apple Music link. */
+  guest_links: boolean
 }
 
 export const adminApi = {
@@ -81,6 +85,8 @@ export const adminApi = {
     guest_max_active: number
     guest_daily_limit: number
     guest_ready_ttl_seconds: number
+    /** Seconds until access closes, 0 for no deadline. Left out, the deadline stays. */
+    guest_open_seconds?: number
     version: number
   }) => api.put<AccessSettings>('/admin/settings/access', body),
   dashboard: (days = 30) => api.get<DashboardResponse>(`/admin/dashboard?days=${days}`),

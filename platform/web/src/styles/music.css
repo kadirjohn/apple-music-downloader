@@ -535,37 +535,6 @@
   }
 }
 
-/* -- how it works ---------------------------------------------------------- */
-
-.steps {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--s-5);
-  margin: var(--s-5) 0 0;
-  padding: var(--s-5) 0 0;
-  border-top: 1px solid var(--border);
-  list-style: none;
-}
-.steps strong {
-  display: block;
-  margin-bottom: 2px;
-}
-.steps span {
-  color: var(--text-dim);
-  font-size: 14px;
-}
-.steps + p {
-  margin-top: var(--s-5);
-  color: var(--text-faint);
-  font-size: var(--text-sm);
-}
-@media (max-width: 760px) {
-  .steps {
-    grid-template-columns: minmax(0, 1fr);
-    gap: var(--s-4);
-  }
-}
-
 /* -- library rows ---------------------------------------------------------- */
 
 .pub-item {

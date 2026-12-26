@@ -140,7 +140,7 @@ func New(t *testing.T, opts Options) *Env {
 	acq.Limits.Now = now
 	acq.Limits.DefaultPolicy.DailyBudget = 1000
 
-	grantSvc := &delivery.GrantService{DB: d, Staging: staging, GrantTTL: 5 * time.Minute,
+	grantSvc := &delivery.GrantService{DB: d, Staging: staging, Events: emitter, GrantTTL: 5 * time.Minute,
 		MaxStream: 30 * time.Minute, Now: now}
 	fallbackSvc := &delivery.FallbackService{DB: d, Now: now, Events: eventStore,
 		PrepareWeb: func(ctx context.Context, req domain.Request) (bool, error) { return false, nil }}

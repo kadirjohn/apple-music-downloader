@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { GlassLayer } from '@/components/liquid-glass/glass-layer'
 import { Cover } from '../components/Cover'
+import { Button } from '../components/Button'
 import { IconPause, IconPlay, IconX } from '../components/icons'
 import { warn } from '../components/notify'
 import { clockDuration } from '../components/ui'
@@ -144,12 +145,8 @@ export function MiniPlayer() {
         />
       </div>
       <div className="controls">
-        <button type="button" className="icon-btn" aria-label={playing ? 'Duraklat' : 'Çal'} onClick={() => toggle(current)}>
-          {playing ? <IconPause size={20} /> : <IconPlay size={20} />}
-        </button>
-        <button type="button" className="icon-btn" aria-label="Oynatıcıyı kapat" onClick={stop}>
-          <IconX size={18} />
-        </button>
+        <Button variant="ghost" iconOnly icon={playing ? <IconPause size={20} /> : <IconPlay size={20} />} aria-label={playing ? 'Duraklat' : 'Çal'} onClick={() => toggle(current)} />
+        <Button variant="ghost" iconOnly icon={<IconX size={18} />} aria-label="Oynatıcıyı kapat" onClick={stop} />
       </div>
     </section>
   )

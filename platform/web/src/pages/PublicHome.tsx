@@ -4,7 +4,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { GuestError, guestApi, guestMessage, type GuestTrack } from '../api/guest'
 import { Button } from '../components/Button'
 import { Cover, Equalizer, setAmbience } from '../components/Cover'
-import { IconAlert, IconCheck, IconPaste, IconSearch } from '../components/icons'
+import { IconAlert, IconCheck, IconMusic, IconPaste, IconSearch } from '../components/icons'
 import { PHONE, useMedia } from '../components/Shell'
 import { transition } from '../components/theme'
 import { Empty, TrackListSkeleton, clockDuration } from '../components/ui'
@@ -117,7 +117,7 @@ export function PublicHome() {
               enterKeyHint="search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Parça, sanatçı ya da bağlantı"
+              placeholder="Parça ya da bağlantı"
               aria-label="Parça ara"
               autoComplete="off"
               autoCapitalize="none"
@@ -151,7 +151,7 @@ export function PublicHome() {
             </li>
             <li>
               <strong>İndir</strong>
-              <span>Bir kez bas. Hazırlanınca dosya İndirilenler klasörüne gelir.</span>
+              <span>Bir kez bas. Hazırlanınca dosya kendiliğinden iner.</span>
             </li>
             <li>
               <strong>Bu cihazda kalsın</strong>
@@ -169,7 +169,7 @@ export function PublicHome() {
           <div className="pub-list arrive" role="listbox" aria-label="Arama sonuçları" aria-busy={searching}>
             {results.map((r) => {
               const wanted = wantedOf(r)
-              const kept = wanted && downloads.saved(wanted.trackId, wanted.profileId, wanted.revision)
+              const kept = wanted && downloads.saved(wanted)
               return (
                 <button
                   key={r.track_id}
@@ -235,7 +235,14 @@ function Sleeve() {
       window.clearTimeout(rest)
     }
   }, [])
-  return narrow ? null : <Cover title="♪" level={level} className="hero-sleeve" />
+  if (narrow) return null
+  return (
+    <div className="hero-sleeves" aria-hidden="true">
+      <span />
+      <span />
+      <Cover title="" ink={<IconMusic size={112} />} level={level} className="hero-sleeve" />
+    </div>
+  )
 }
 
 /** The page a shared link opens: one song and nothing to look for. */

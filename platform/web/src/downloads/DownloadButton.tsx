@@ -1,8 +1,8 @@
-import type { CSSProperties } from 'react'
+import { useEffect, type CSSProperties } from 'react'
 import { Button } from '../components/Button'
 import { Equalizer } from '../components/Cover'
 import { IconCheck, IconDownload, IconX } from '../components/icons'
-import { formatBytes, formatDuration } from '../components/ui'
+import { formatBytes, roughly } from '../components/ui'
 import type { Wanted } from './backends'
 import { useDownloads, type Download } from './DownloadsProvider'
 
@@ -32,15 +32,16 @@ export function progressLine(d: Download | undefined): string {
   switch (d.stage) {
     case 'queued':
     case 'preparing': {
-      const place = d.position && d.position > 1 ? `Sırada ${d.position}.` : 'Hazırlanıyor'
-      return d.etaSeconds ? `${place} · yaklaşık ${formatDuration(d.etaSeconds)}` : `${place}, hazır olunca kendiliğinden iner`
+      const ahead = (d.position ?? 1) - 1
+      const place = d.stage === 'preparing' ? 'Hazırlanıyor' : ahead > 0 ? `Önünde ${ahead} parça var` : 'Birazdan başlıyor'
+      return d.etaSeconds ? `${place} · yaklaşık ${roughly(d.etaSeconds)}` : `${place}, hazır olunca kendiliğinden iner`
     }
     case 'ready':
-      return d.expiresInSeconds ? `Hazır · ${formatDuration(d.expiresInSeconds)} içinde alınmalı` : 'Hazır'
+      return d.expiresInSeconds ? `Hazır · ${roughly(d.expiresInSeconds)} içinde alınmalı` : 'Hazır'
     case 'receiving':
       return d.received ? `${formatBytes(d.received)}${d.bytes ? ` / ${formatBytes(d.bytes)}` : ''}` : 'Başlıyor'
     case 'done':
-      return 'İndirilenler klasörüne kaydedildi'
+      return d.note ?? 'İndirilenlere kaydedildi'
     case 'failed':
       return d.problem ?? 'İndirilemedi'
   }
@@ -69,8 +70,7 @@ function useAction(wanted: Wanted | null) {
   const d = wanted ? forTrack(wanted.trackId) : undefined
   const isAsking = wanted !== null && asking.has(wanted.trackId)
   const waiting = isAsking || d?.stage === 'queued' || d?.stage === 'preparing' || d?.stage === 'receiving'
-  // Only an exact revision counts as the same file; a member has none to compare.
-  const copy = wanted?.revision ? saved(wanted.trackId, wanted.profileId, wanted.revision) : undefined
+  const copy = wanted ? saved(wanted) : undefined
 
   function press() {
     if (!wanted || waiting || d?.stage === 'done') return
@@ -99,8 +99,10 @@ function useAction(wanted: Wanted | null) {
  * receive, done; or, with a copy already here, save that copy without the server.
  */
 export function DownloadButton({ wanted, disabled }: { wanted: Wanted | null; disabled?: boolean }) {
-  const { cancel } = useDownloads()
+  const { cancel, show } = useDownloads()
   const { d, waiting, press, label, icon } = useAction(wanted)
+  const trackId = wanted?.trackId
+  useEffect(() => (trackId ? show(trackId) : undefined), [trackId, show])
   return (
     <>
       <Button
@@ -118,6 +120,23 @@ export function DownloadButton({ wanted, disabled }: { wanted: Wanted | null; di
         <Button variant="glass" size="lg" iconOnly icon={<IconX />} aria-label="İptal" title="İptal" onClick={() => void cancel(d)} />
       )}
     </>
+  )
+}
+
+/** The line under that button: how far it is, and the way out if the browser refused the file. */
+export function DownloadNote({ wanted }: { wanted: Wanted | null }) {
+  const { forTrack, saved } = useDownloads()
+  const d = wanted ? forTrack(wanted.trackId) : undefined
+  const kept = !d && wanted && saved(wanted)
+  return (
+    <p className={d?.stage === 'failed' ? 'sheet-note err' : 'sheet-note'}>
+      {kept ? 'Bu tarayıcıda bir kopyası var; sunucuya gitmeden iner' : progressLine(d)}
+      {d?.again && (
+        <button type="button" className="text-btn" onClick={d.again}>
+          Yeniden kaydet
+        </button>
+      )}
+    </p>
   )
 }
 

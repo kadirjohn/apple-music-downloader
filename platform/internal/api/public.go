@@ -442,16 +442,14 @@ func (s *Server) handleFallback(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleDownloadGrant(w http.ResponseWriter, r *http.Request) {
 	req, err := s.ownedRequest(r)
 	if err != nil {
-		status, code, msg := mapError(err)
-		writeError(w, r, status, code, msg)
+		s.serverError(w, r, err)
 		return
 	}
 	p := principalFrom(r.Context())
 	sess := sessionFrom(r.Context())
 	grant, err := s.Grants.Issue(r.Context(), delivery.Principal{UserID: p.UserID, SessionID: string(sess.SessionID)}, req.ID)
 	if err != nil {
-		status, code, msg := mapError(err)
-		writeError(w, r, status, code, msg)
+		s.serverError(w, r, err)
 		return
 	}
 	// The grant URL is returned exactly once and never logged.
@@ -470,8 +468,7 @@ func (s *Server) handleDownload(w http.ResponseWriter, r *http.Request) {
 	token := r.PathValue("grant")
 	serving, err := s.Grants.Prepare(r.Context(), token, string(sess.SessionID))
 	if err != nil {
-		status, code, msg := mapError(err)
-		writeError(w, r, status, code, msg)
+		s.serverError(w, r, err)
 		return
 	}
 	s.Grants.ServeHTTP(w, r, serving)

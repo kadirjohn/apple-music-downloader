@@ -23,6 +23,7 @@ import (
 
 	"github.com/kadirjohn/amdl-platform/internal/db"
 	"github.com/kadirjohn/amdl-platform/internal/domain"
+	"github.com/kadirjohn/amdl-platform/internal/events"
 	"github.com/kadirjohn/amdl-platform/internal/ids"
 	"github.com/kadirjohn/amdl-platform/internal/storage/ephemeral"
 )
@@ -49,7 +50,9 @@ type GrantService struct {
 	// Library is the persistent local library root; nil when the feature is off.
 	Library *ephemeral.Store
 	// Objects is the approved object store; nil when Remote Web is not configured.
-	Objects   ObjectStore
+	Objects ObjectStore
+	// Events tells the member's open pages that a request was fulfilled; nil publishes nothing.
+	Events    *events.Emitter
 	GrantTTL  time.Duration
 	MaxStream time.Duration
 	Now       func() time.Time
@@ -72,7 +75,7 @@ func hashToken(t string) string {
 func (s *GrantService) Issue(ctx context.Context, p Principal, reqID domain.RequestID) (Grant, error) {
 	now := s.Now()
 	var grant Grant
-	err := s.DB.Tx(ctx, func(tx *sql.Tx) error {
+	err := s.DB.WriteTx(ctx, func(tx *sql.Tx) error {
 		req, err := db.RequestByIDTx(ctx, tx, reqID)
 		if err != nil {
 			return err
@@ -231,7 +234,7 @@ func (p *partialFile) Close() error {
 func (s *GrantService) Prepare(ctx context.Context, token, sessionID string) (*Serving, error) {
 	now := s.Now()
 	var out *Serving
-	err := s.DB.Tx(ctx, func(tx *sql.Tx) error {
+	err := s.DB.WriteTx(ctx, func(tx *sql.Tx) error {
 		var (
 			grantID, userID, sessID, reqID, assetID, locKind, locID string
 			expires, revoked                                        sql.NullInt64
@@ -397,6 +400,43 @@ func (s *GrantService) Finish(ctx context.Context, lease domain.LeaseID, complet
 		WHERE id = ?`, db.ToMS(now), boolInt(completed), sent, lease)
 }
 
+// Fulfil settles a request once its whole file has reached the member. Without it a request
+// answered over the web stays "ready" for good, and a member who has downloaded as many
+// tracks as they may have open can never ask for another. The file itself stays available
+// until its own deadline, and a fulfilled request can still be downloaded again.
+func (s *GrantService) Fulfil(ctx context.Context, grantID string) error {
+	var pending events.Pending
+	err := s.DB.WriteTx(ctx, func(tx *sql.Tx) error {
+		var reqID domain.RequestID
+		if err := tx.QueryRowContext(ctx, `SELECT request_id FROM download_grants WHERE id = ?`, grantID).Scan(&reqID); err != nil {
+			return err
+		}
+		req, err := db.RequestByIDTx(ctx, tx, reqID)
+		if err != nil {
+			return err
+		}
+		// Anything else is still being worked on, by Telegram for example, or already settled.
+		if req.State != domain.RequestReady {
+			return nil
+		}
+		if err := db.SetRequestState(ctx, tx, req.ID, domain.RequestFulfilled); err != nil {
+			return err
+		}
+		ev, err := s.Events.Record(ctx, tx, events.RequestEvent("request_updated", req,
+			`{"request_id":"`+string(req.ID)+`","state":"fulfilled"}`))
+		if err != nil {
+			return err
+		}
+		pending = events.Pending{ev}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	s.Events.PublishAll(pending)
+	return nil
+}
+
 func boolInt(b bool) int {
 	if b {
 		return 1
@@ -468,7 +508,16 @@ func (s *GrantService) ServeHTTP(w http.ResponseWriter, r *http.Request, serving
 	size := serving.Size()
 	sent := int64(0)
 	completed := false
-	defer func() { s.Finish(r.Context(), serving.LeaseID, completed, sent) }()
+	// The last byte was sent: a whole file, or the end of one resumed with a range.
+	delivered := false
+	defer func() {
+		// The client may already have hung up, and that must not undo the bookkeeping.
+		ctx := context.WithoutCancel(r.Context())
+		s.Finish(ctx, serving.LeaseID, completed, sent)
+		if delivered {
+			_ = s.Fulfil(ctx, serving.GrantID)
+		}
+	}()
 
 	rangeHeader := r.Header.Get("Range")
 	if rangeHeader == "" || r.Method == http.MethodHead {
@@ -485,6 +534,7 @@ func (s *GrantService) ServeHTTP(w http.ResponseWriter, r *http.Request, serving
 		n, err := io.Copy(w, body)
 		sent = n
 		completed = err == nil && n == size
+		delivered = completed
 		return
 	}
 
@@ -517,6 +567,7 @@ func (s *GrantService) ServeHTTP(w http.ResponseWriter, r *http.Request, serving
 	n, err := io.CopyN(w, reader, length)
 	sent = n
 	completed = err == nil && n == length
+	delivered = completed && start+length == size
 }
 
 // parseSingleRange parses `bytes=a-b`, `bytes=a-`, or `bytes=-n`. A multi-range

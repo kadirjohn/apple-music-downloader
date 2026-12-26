@@ -1,4 +1,7 @@
-// The browser's own copy of what a visitor downloaded.
+// The browser's own copy of what a person downloaded, signed in or not.
+//
+// The database keeps its first name, `amdl-guest-v1`, because it holds files people already
+// saved: renaming it would silently empty their shelf.
 //
 // This is a real archive, not a cache of URLs: the media bytes live as a Blob in
 // IndexedDB, so "Bu cihazda" can hand the file back with the network unplugged and no
@@ -19,7 +22,7 @@ const META = 'files'
 const BLOBS = 'blobs'
 
 /** Per-file ceiling for the browser copy. Bigger files still download to the device. */
-export const MAX_DEVICE_BYTES = 64 * 1024 * 1024
+export const MAX_DEVICE_BYTES = 512 * 1024 * 1024
 
 export interface DeviceFileMeta {
   /** `trackId:profileId:revision` — the only identity a local copy has. */
@@ -133,7 +136,34 @@ export async function estimateFits(bytes: number): Promise<boolean> {
   }
 }
 
-/** Save metadata and bytes atomically. Resolves only after the transaction committed. */
+/** How full this site's share of the disk is, when the browser says. */
+export async function space(): Promise<{ used: number; quota: number } | null> {
+  try {
+    const { quota, usage } = await navigator.storage.estimate()
+    return quota && usage !== undefined ? { used: usage, quota } : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Ask the browser not to clear this site's files when the disk runs low. Without it a saved
+ * song can disappear on its own. A refusal changes nothing else, so it is not reported.
+ */
+export async function askToKeep(): Promise<boolean> {
+  try {
+    return (await navigator.storage.persisted()) || (await navigator.storage.persist())
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Save metadata and bytes atomically. Resolves only after the transaction committed.
+ *
+ * An older revision of the same track and quality is replaced in the same transaction: the
+ * server would no longer hand it out, and two rows for one song read as a mistake.
+ */
 export async function save(meta: DeviceFileMeta, blob: Blob): Promise<void> {
   if (meta.bytes > MAX_DEVICE_BYTES) {
     throw new DeviceStorageError('too_large', 'Dosya tarayıcıda saklanamayacak kadar büyük.')
@@ -153,9 +183,20 @@ export async function save(meta: DeviceFileMeta, blob: Blob): Promise<void> {
       // An abort means the record was not written: the previous copy is untouched.
       reject(mapError(tx.error))
     }
-    tx.objectStore(META).put(meta)
-    tx.objectStore(BLOBS).put(blob, meta.key)
+    const files = tx.objectStore(META)
+    const blobs = tx.objectStore(BLOBS)
+    files.put(meta)
+    blobs.put(blob, meta.key)
+    files.getAll().onsuccess = (e) => {
+      for (const old of (e.target as IDBRequest<DeviceFileMeta[]>).result) {
+        if (old.key !== meta.key && old.trackId === meta.trackId && old.profileId === meta.profileId) {
+          files.delete(old.key)
+          blobs.delete(old.key)
+        }
+      }
+    }
   })
+  broadcast()
 }
 
 /** All saved file metadata, newest first. Never loads blobs. */
@@ -225,17 +266,6 @@ export async function clear(): Promise<void> {
   broadcast()
 }
 
-/** Total bytes actually held in the browser copy. */
-export async function usage(): Promise<{ files: number; bytes: number }> {
-  const rows = await list()
-  return { files: rows.length, bytes: rows.reduce((sum, r) => sum + (r.bytes || 0), 0) }
-}
-
-/** True when a complete, readable copy exists for this identity. */
-export async function has(key: string): Promise<boolean> {
-  return (await get(key)) !== null
-}
-
 /**
  * Hand a Blob to the browser's download machinery. The object URL is released as soon as
  * the click has been dispatched, so a long session does not accumulate them.
@@ -267,8 +297,8 @@ export function exportBlob(blob: Blob, filename: string): boolean {
 const CHANNEL = 'amdl-guest-library'
 
 /**
- * Notify other tabs that the local library changed, so a list open elsewhere refreshes
- * instead of showing a file the visitor just deleted.
+ * Notify every list of these files, in this tab and in others, that the library changed.
+ * (A channel does not hear itself, but the subscribers below listen on channels of their own.)
  */
 function broadcast(): void {
   try {
@@ -280,7 +310,7 @@ function broadcast(): void {
   }
 }
 
-/** Subscribe to library changes from other tabs. Returns an unsubscribe function. */
+/** Subscribe to library changes from any tab. Returns an unsubscribe function. */
 export function onLibraryChanged(fn: () => void): () => void {
   let bc: BroadcastChannel | null = null
   try {

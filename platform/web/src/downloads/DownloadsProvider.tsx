@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ApiError } from '../api/client'
 import { GuestError } from '../api/guest'
-import { notify, warn } from '../components/notify'
+import { warn } from '../components/notify'
 import { formatBytes } from '../components/ui'
 import { explain, type Backend, type Remote, type Wanted } from './backends'
 import {
@@ -27,6 +27,10 @@ export interface Download extends Omit<Remote, 'phase'> {
   received?: number
   /** Why it failed. */
   problem?: string
+  /** What else there is to know about a finished one. */
+  note?: string
+  /** Hand the file over once more: a browser can refuse a download no click started, silently. */
+  again?: () => void
 }
 
 interface Downloads {
@@ -44,8 +48,12 @@ interface Downloads {
   cancel: (item: Pick<Download, 'id'>) => Promise<void>
   dismiss: (id: string) => void
   forTrack: (trackId: string) => Download | undefined
-  /** The copy this browser holds of a track, if any. */
-  saved: (trackId: string, profileId?: string, revision?: string) => DeviceFileMeta | undefined
+  /** The copy this browser holds of a file, if it is the same one. */
+  saved: (wanted: Wanted) => DeviceFileMeta | undefined
+  /** Tracks whose own button is on the page, so nothing else has to report on them. */
+  shown: ReadonlySet<string>
+  /** Announce such a button; the returned function takes it back. */
+  show: (trackId: string) => () => void
   /** Hand a kept copy to the downloads folder, without the server. */
   exportSaved: (key: string) => Promise<boolean>
 }
@@ -112,6 +120,7 @@ export function DownloadsProvider({ backend, children }: { backend: Backend; chi
   const [files, setFiles] = useState<DeviceFileMeta[]>([])
   const [closed, setClosed] = useState(false)
   const [keep, setKeepState] = useState(readKeep)
+  const [shown, setShown] = useState<ReadonlySet<string>>(new Set())
 
   const mine = useRef<Set<string>>(null as never)
   mine.current ??= readMine()
@@ -141,6 +150,16 @@ export function DownloadsProvider({ backend, children }: { backend: Backend; chi
     } catch {
       /* the choice still applies for this visit */
     }
+  }, [])
+
+  const show = useCallback((trackId: string) => {
+    setShown((prev) => new Set(prev).add(trackId))
+    return () =>
+      setShown((prev) => {
+        const next = new Set(prev)
+        next.delete(trackId)
+        return next
+      })
   }, [])
 
   // -- what this browser holds ------------------------------------------------
@@ -217,8 +236,7 @@ export function DownloadsProvider({ backend, children }: { backend: Backend; chi
         if (size > THROUGH_PAGE && (!keepRef.current || size > MAX_DEVICE_BYTES)) {
           handToBrowser(url)
           forget(id)
-          patch(id, { ...base, stage: 'done' })
-          notify(`${item.title} indiriliyor`, { description: 'Tarayıcının indirme listesinden izleyebilirsiniz.' })
+          patch(id, { ...base, stage: 'done', note: 'Tarayıcı indiriyor; indirme listesinden izlenir' })
           return
         }
 
@@ -235,24 +253,18 @@ export function DownloadsProvider({ backend, children }: { backend: Backend; chi
           abort.signal,
         )
 
-        const kept = keepRef.current ? await store(item, blob, filename) : { ok: false as const, why: undefined }
+        const note = keepRef.current ? await store(item, blob, filename) : undefined
         exportBlob(blob, filename)
         forget(id)
-        patch(id, { ...base, stage: 'done', progress: 1, received: blob.size, bytes: blob.size })
-        notify(`${item.title} indirildi`, {
-          description: kept.ok ? 'Bir kopyası bu tarayıcıda da saklandı.' : kept.why,
-          // A browser can refuse a download that no click started, and never says so.
-          action: { label: 'Yeniden kaydet', onAction: () => void exportBlob(blob, filename) },
-        })
+        const again = () => void exportBlob(blob, filename)
+        patch(id, { ...base, stage: 'done', progress: 1, received: blob.size, bytes: blob.size, note, again })
       } catch (err) {
         forget(id)
         if (abort.signal.aborted) {
           patch(id, null)
           return
         }
-        const problem = explain(err)
-        patch(id, { ...base, stage: 'failed', problem })
-        warn(`${item.title} indirilemedi`, { description: problem })
+        patch(id, { ...base, stage: 'failed', problem: explain(err) })
       } finally {
         transfers.current.delete(id)
         void refresh()
@@ -268,18 +280,16 @@ export function DownloadsProvider({ backend, children }: { backend: Backend; chi
       if (r.phase === 'ready') void collect(r)
       else if (r.phase === 'failed') {
         forget(r.id)
-        const problem = 'Dosya hazırlanamadı. Yeniden deneyebilirsiniz.'
-        patch(r.id, { ...r, stage: 'failed', problem })
-        warn(`${r.title} hazırlanamadı`, { description: problem })
+        patch(r.id, { ...r, stage: 'failed', problem: 'Dosya hazırlanamadı. Yeniden deneyebilirsiniz.' })
       }
     }
   }, [remote, collect, forget, patch])
 
-  // A finished row has said what it had to say.
+  // A finished row stays long enough to save the file again, and has then said it all.
   useEffect(() => {
     const done = [...local.values()].filter((d) => d.stage === 'done')
     if (done.length === 0) return
-    const timer = window.setTimeout(() => done.forEach((d) => patch(d.id, null)), 6000)
+    const timer = window.setTimeout(() => done.forEach((d) => patch(d.id, null)), 12_000)
     return () => window.clearTimeout(timer)
   }, [local, patch])
 
@@ -356,26 +366,29 @@ export function DownloadsProvider({ backend, children }: { backend: Backend; chi
       dismiss,
       exportSaved,
       forTrack: (trackId) => items.find((d) => d.trackId === trackId),
-      saved: (trackId, profileId, revision) =>
-        files.find(
-          (f) =>
-            f.trackId === trackId &&
-            (profileId === undefined || f.profileId === profileId) &&
-            (revision === undefined || f.revision === revision),
-        ),
+      saved: (wanted) =>
+        files.find((f) => {
+          if (f.trackId !== wanted.trackId || f.profileId !== wanted.profileId) return false
+          // A visitor is told the exact version. A member is not, so the size decides, where
+          // the server still has the file to compare with.
+          if (backend.kind === 'guest') return wanted.revision !== undefined && f.revision === wanted.revision
+          return wanted.bytes === undefined || f.bytes === wanted.bytes
+        }),
+      shown,
+      show,
     }),
-    [items, asking, closed, keep, setKeep, start, collect, cancel, dismiss, exportSaved, files],
+    [backend, items, asking, closed, keep, setKeep, start, collect, cancel, dismiss, exportSaved, files, shown, show],
   )
 
   return <Context.Provider value={value}>{children}</Context.Provider>
 }
 
-/** Keep a copy in this browser. A failure is a sentence, never a lost download. */
-async function store(item: Remote | Download, blob: Blob, filename: string): Promise<{ ok: true } | { ok: false; why: string }> {
+/** Keep a copy in this browser. A failure is a sentence to show, never a lost download. */
+async function store(item: Remote | Download, blob: Blob, filename: string): Promise<string | undefined> {
   const revision = item.revision || 'member'
   try {
     if (!(await estimateFits(blob.size))) {
-      return { ok: false, why: `Tarayıcıda ${formatBytes(blob.size)} yer kalmadı; dosya yalnızca indirildi.` }
+      return `Tarayıcıda ${formatBytes(blob.size)} yer kalmadı; dosya yalnızca indirildi.`
     }
     await save(
       {
@@ -395,9 +408,9 @@ async function store(item: Remote | Download, blob: Blob, filename: string): Pro
       },
       blob,
     )
-    return { ok: true }
+    return undefined
   } catch (err) {
     const why = err instanceof DeviceStorageError ? err.message : 'Dosya tarayıcıda saklanamadı.'
-    return { ok: false, why: `${why} Dosya yalnızca indirildi.` }
+    return `${why} Dosya yalnızca indirildi.`
   }
 }

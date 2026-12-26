@@ -46,7 +46,7 @@ export function Shell({ home, bar, tabbar, children }: { home: string; bar: Reac
           <span className="brand-mark">
             <IconMusic size={17} />
           </span>
-          <span>AMDL</span>
+          <span translate="no">AMDL</span>
         </Link>
         {bar}
       </header>
@@ -57,7 +57,8 @@ export function Shell({ home, bar, tabbar, children }: { home: string; bar: Reac
       <MiniPlayer />
       {tabbar}
       <ConfirmHost />
-      <GlassToaster offset={16} title="Bildirimler" labels={{ less: 'Topla', clear: 'Temizle' }} aria-label="Bildirimler" />
+      {/* The page stays still when a message arrives: the kit's ripple would pull at the text. */}
+      <GlassToaster gather={false} className="toasts" title="Bildirimler" labels={{ less: 'Topla', clear: 'Temizle' }} aria-label="Bildirimler" />
     </div>
   )
 }

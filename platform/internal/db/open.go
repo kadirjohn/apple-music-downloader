@@ -228,6 +228,19 @@ func (d *DB) TxOpts(ctx context.Context, opts *sql.TxOptions, fn func(tx *sql.Tx
 	return tx.Commit()
 }
 
+// WriteTx is Tx for work that reads before it writes. A plain transaction starts as a reader,
+// and if another writer commits before its first write SQLite refuses that write at once,
+// whatever the busy timeout. Taking the write lock first makes the work wait its turn instead.
+func (d *DB) WriteTx(ctx context.Context, fn func(tx *sql.Tx) error) error {
+	return d.Tx(ctx, func(tx *sql.Tx) error {
+		// Changes no row; an UPDATE takes the lock before it looks for one.
+		if _, err := tx.ExecContext(ctx, `UPDATE requests SET id = id WHERE 0`); err != nil {
+			return err
+		}
+		return fn(tx)
+	})
+}
+
 // DBTX is satisfied by both *sql.DB and *sql.Tx so query helpers work inside or
 // outside a transaction.
 type DBTX interface {

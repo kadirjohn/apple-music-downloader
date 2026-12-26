@@ -167,7 +167,7 @@
 
 /* A page arrives once, from just below, and is then still. */
 .page {
-  animation: page-in var(--dur-slow) var(--ease) both;
+  animation: page-in var(--dur-slow) var(--ease) backwards;
 }
 @keyframes page-in {
   from {
@@ -266,6 +266,11 @@
   gap: var(--s-2) var(--s-3);
   flex-wrap: wrap;
   margin-bottom: var(--s-5);
+}
+@media (max-width: 760px) {
+  .page-title .spacer {
+    margin-right: calc(-1 * var(--s-3));
+  }
 }
 .page-title .sub {
   color: var(--text-dim);
@@ -402,6 +407,7 @@ label {
 /* Quiet buttons for dense rows, in the shape of the glass ones: a table of forty glass
    lenses would be neither readable nor cheap. */
 .btn {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -640,9 +646,31 @@ td .row {
 .list-item .row-between > .truncate {
   flex: 1 1 11rem;
 }
+.list-item .actions {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+}
 @media (max-width: 760px) {
   .list-item {
     flex-wrap: wrap;
+  }
+  .list-item .actions .label {
+    display: none;
+  }
+}
+
+/* Messages stand under the floating bar, never over it. */
+.toasts {
+  top: calc(env(safe-area-inset-top, 0px) + var(--bar-h) + 2 * var(--bar-top)) !important;
+}
+
+/* A small button is still a full target for a thumb. */
+@media (pointer: coarse) {
+  .btn.sm::after {
+    content: '';
+    position: absolute;
+    inset: -6px -2px;
   }
 }
 
@@ -704,7 +732,7 @@ td .row {
   background: var(--accent);
   border-radius: 6px 6px 2px 2px;
   transform-origin: bottom;
-  animation: bar-up var(--dur-slow) var(--ease) both;
+  animation: bar-up var(--dur-slow) var(--ease) backwards;
   transition: background var(--dur-fast) var(--ease);
 }
 .chart .bar:hover {
@@ -793,7 +821,7 @@ td .row {
   border-radius: var(--radius);
   font-size: 14px;
   font-weight: 550;
-  animation: page-in var(--dur) var(--ease) both;
+  animation: page-in var(--dur) var(--ease) backwards;
 }
 .banner svg {
   flex: none;
@@ -981,7 +1009,7 @@ td .row {
     border-radius: var(--radius-lg);
     background: var(--surface);
     border: 1px solid var(--border);
-    animation: page-in var(--dur) var(--ease) both;
+    animation: page-in var(--dur) var(--ease) backwards;
   }
   .admin-side.open {
     display: grid;

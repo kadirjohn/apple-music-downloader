@@ -31,11 +31,27 @@ test('user can log in, search, request and download a prepared file', async ({ p
   const bytes = await readFile((await download.path())!)
   expect(bytes.length).toBeGreaterThan(1000)
 
+  // The request is settled, so finished downloads do not use up the member's open requests.
+  await page.getByRole('link', { name: 'Taleplerim' }).click()
+  await page.getByRole('radio', { name: 'Tamamlanan' }).or(page.getByRole('tab', { name: 'Tamamlanan' })).first().click()
+  await expect(page.locator('.list-item').first()).toBeVisible()
+  await page.goBack()
+
+  // The same file again comes from this browser: the server is not asked to prepare it twice.
+  await page.reload()
+  let asked = 0
+  page.on('request', (r) => {
+    if (r.method() === 'POST') asked++
+  })
+  const again = page.getByRole('main').getByRole('button', { name: 'Cihazdan indir', exact: true })
+  const [copy] = await Promise.all([page.waitForEvent('download'), again.click()])
+  expect((await readFile((await copy.path())!)).equals(bytes)).toBe(true)
+  expect(asked).toBe(0)
+
   // A member keeps a copy in this browser too, and it plays without asking the server.
   await page.getByRole('link', { name: 'Bu cihazda' }).click()
   const kept = page.locator('.main .pub-item').first()
   await expect(kept).toBeVisible()
-  await page.waitForLoadState('networkidle')
   await page.route('**/api/**', (route) => route.abort())
   await kept.getByRole('button', { name: /: çal$/ }).click()
   await expect(page.locator('.player')).toBeVisible()

@@ -350,6 +350,14 @@ export function formatDuration(seconds: number): string {
   return `${h} sa ${m % 60} dk`
 }
 
+/** An estimate or a deadline: "2 dk", never "1 dk 57 sn". Nobody plans by the second. */
+export function roughly(seconds: number): string {
+  if (seconds < 50) return `${Math.max(5, Math.ceil(seconds / 5) * 5)} sn`
+  if (seconds < 3570) return `${Math.round(seconds / 60)} dk`
+  if (seconds < 129_600) return `${Math.round(seconds / 3600)} sa`
+  return `${Math.round(seconds / 86_400)} gün`
+}
+
 /**
  * Time left until an instant, for deadlines that are still ahead. relativeTime answers
  * "when did this happen" and reads as past tense; a deadline needs the opposite, and
@@ -360,7 +368,7 @@ export function expiresIn(iso: string | undefined, now: Date = new Date()): stri
   const left = (new Date(iso).getTime() - now.getTime()) / 1000
   if (Number.isNaN(left)) return '—'
   if (left <= 0) return 'süresi doldu'
-  return formatDuration(left)
+  return roughly(left)
 }
 
 /** Relative time, so a request age reads as "3 dk önce" rather than a timestamp. */

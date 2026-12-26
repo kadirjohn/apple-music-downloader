@@ -1,4 +1,4 @@
-import type { CSSProperties } from 'react'
+import type { CSSProperties, ReactNode } from 'react'
 
 /**
  * A track's picture.
@@ -15,12 +15,15 @@ export function Cover({
   level,
   className = '',
   name,
+  ink,
 }: {
   title: string
   level?: number
   className?: string
   /** A view-transition name, for the cover that travels between a row and its panel. */
   name?: string
+  /** What is drawn on it in place of the initials. */
+  ink?: ReactNode
 }) {
   const filling = level !== undefined
   return (
@@ -31,7 +34,7 @@ export function Cover({
     >
       {filling && <span className="cover-dry" />}
       <span className="cover-wet" />
-      <span className="cover-ink">{artInitials(title)}</span>
+      <span className="cover-ink">{ink ?? artInitials(title)}</span>
     </div>
   )
 }

@@ -150,6 +150,9 @@ body {
   font: var(--text-base) / var(--leading-normal) var(--font-sans);
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
+  /* Every control shows its own press, and a double tap is two taps. */
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
 }
 
 #root {

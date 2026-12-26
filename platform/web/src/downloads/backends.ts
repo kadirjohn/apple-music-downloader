@@ -14,6 +14,8 @@ export interface Wanted {
   format?: string
   /** The server's opaque version of the file. Members are not given one. */
   revision?: string
+  /** The file's size, once it has been prepared. */
+  bytes?: number
 }
 
 /** One request, in the same words whoever asked for it. */
@@ -24,7 +26,6 @@ export interface Remote extends Wanted {
   position?: number
   etaSeconds?: number
   expiresInSeconds?: number
-  bytes?: number
   sha256?: string
 }
 

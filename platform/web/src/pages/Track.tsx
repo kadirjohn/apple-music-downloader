@@ -9,7 +9,7 @@ import { Cover, setAmbience } from '../components/Cover'
 import { IconCheck, IconDownload, IconSend, IconShare } from '../components/icons'
 import { Toggle } from '../components/Toggle'
 import { ErrorBanner, RadioCards, Skeleton, StateBadge, TagList, clockDuration, formatBytes } from '../components/ui'
-import { DownloadButton, levelOf, progressLine } from '../downloads/DownloadButton'
+import { DownloadButton, DownloadNote, levelOf } from '../downloads/DownloadButton'
 import { useDownloads } from '../downloads/DownloadsProvider'
 import { shareTrack } from '../share'
 import { webChoice } from './Search'
@@ -51,6 +51,12 @@ export function Track() {
     }
   }, [trackId])
 
+  // Once its file has been made, the server knows its format and size; show them.
+  const finished = downloads.forTrack(trackId)?.stage === 'done'
+  useEffect(() => {
+    if (finished) catalogApi.track(trackId).then(setTrack, () => undefined)
+  }, [finished, trackId])
+
   if (error) return <ErrorBanner message={error} />
   if (!track) return <TrackSkeleton />
 
@@ -59,7 +65,7 @@ export function Track() {
   const canWeb = track.permitted_modes.length === 0 || track.permitted_modes.some((m) => m !== 'telegram_native')
   const usable = track.available_profiles.filter((p) => p.availability !== 'unavailable')
   const item = downloads.forTrack(track.track_id)
-  const note = way === 'web' ? progressLine(item) : ''
+  const wanted = webChoice(track, profileId)
 
   return (
     <>
@@ -88,7 +94,7 @@ export function Track() {
               />
             )}
             {way === 'web' ? (
-              <DownloadButton wanted={webChoice(track, profileId)} />
+              <DownloadButton wanted={wanted} />
             ) : (
               <TelegramButton key={`${track.track_id}:${profileId}`} trackId={track.track_id} profileId={profileId} />
             )}
@@ -104,9 +110,7 @@ export function Track() {
               }
             />
           </div>
-          <p className="sheet-note" aria-live="polite" style={{ marginTop: 'var(--s-3)', minHeight: 20 }}>
-            {note}
-          </p>
+          {way === 'web' && <DownloadNote wanted={wanted} />}
           {!track.source_mapped && <span className="badge warn">Kaynak eşleşmesi yok</span>}
           <TagList tags={track.tags} />
         </div>
@@ -128,7 +132,7 @@ export function Track() {
                 mark: <StateBadge state={p.availability} />,
                 hint: [
                   p.actual_container ? p.actual_container.toUpperCase() : 'Biçim hazırlanınca belli olur',
-                  p.actual_codec,
+                  p.actual_codec?.toUpperCase() === p.actual_container?.toUpperCase() ? '' : p.actual_codec,
                   p.bytes ? formatBytes(p.bytes) : '',
                 ]
                   .filter(Boolean)

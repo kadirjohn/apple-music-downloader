@@ -6,9 +6,10 @@ import { useRequestsChanged } from '../api/live'
 import { Button } from '../components/Button'
 import { Cover, Equalizer } from '../components/Cover'
 import { IconSearch } from '../components/icons'
-import { Empty, ErrorBanner, StateBadge, TrackListSkeleton, clockDuration, formatDuration, tagLabel } from '../components/ui'
+import { Empty, ErrorBanner, StateBadge, TrackListSkeleton, clockDuration, roughly, tagLabel } from '../components/ui'
 import type { Wanted } from '../downloads/backends'
 import { QuickDownload, levelOf } from '../downloads/DownloadButton'
+import { PHONE, useMedia } from '../components/Shell'
 import { useDownloads } from '../downloads/DownloadsProvider'
 
 const SUGGESTIONS = ['Gece', 'İstanbul', '#demo', 'Night']
@@ -33,6 +34,7 @@ export function webChoice(track: SearchResult, profileId?: string): Wanted | nul
     artist: track.artist,
     album: track.album,
     format: profile.actual_container?.toUpperCase(),
+    bytes: profile.bytes || undefined,
   }
 }
 
@@ -45,6 +47,7 @@ export function Search() {
   const [searching, setSearching] = useState(false)
   const [error, setError] = useState('')
   const inputRef = useRef<HTMLInputElement>(null)
+  const phone = useMedia(PHONE)
 
   // A keyboard that opens by itself covers half a phone, so only a mouse gets the focus.
   useEffect(() => {
@@ -108,7 +111,7 @@ export function Search() {
           ref={inputRef}
           type="search"
           enterKeyHint="search"
-          placeholder="Parça, sanatçı, bağlantı, ISRC ya da #etiket"
+          placeholder={phone ? 'Parça ya da bağlantı' : 'Parça, sanatçı, bağlantı, ISRC ya da #etiket'}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           aria-label="Arama"
@@ -218,7 +221,7 @@ function InProgress() {
             <div className="tail">
               {r.queue_position ? (
                 <span>
-                  Sırada {r.queue_position}.{r.eta ? ` · yaklaşık ${formatDuration(r.eta.high_seconds)}` : ''}
+                  Sırada {r.queue_position}.{r.eta ? ` · yaklaşık ${roughly(r.eta.high_seconds)}` : ''}
                 </span>
               ) : null}
               <StateBadge state={r.state} />

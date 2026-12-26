@@ -131,12 +131,46 @@
   max-width: 44ch;
   margin-bottom: var(--s-5);
 }
-.hero-sleeve {
+/* A red sleeve on top of two others, which open like a hand of cards as the page arrives. */
+.hero-sleeves {
+  position: relative;
   width: clamp(200px, 25vw, 300px);
-  height: clamp(200px, 25vw, 300px);
+  aspect-ratio: 1;
+  margin-right: 40px;
+}
+.hero-sleeves > * {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
   border-radius: 40px;
   box-shadow: var(--shadow-lg);
-  rotate: 4deg;
+}
+.hero-sleeves > span {
+  background: linear-gradient(150deg, hsl(286 52% 52%), hsl(262 54% 30%));
+  rotate: 16deg;
+  translate: 13% 2%;
+  animation: fan 900ms var(--ease) backwards;
+}
+.hero-sleeves > span + span {
+  background: linear-gradient(150deg, hsl(18 88% 60%), hsl(346 68% 40%));
+  rotate: 8deg;
+  translate: 6% 0;
+}
+@keyframes fan {
+  from {
+    rotate: 0deg;
+    translate: 0 0;
+  }
+}
+.hero-sleeve .cover-wet {
+  background-image: linear-gradient(150deg, var(--accent-bright), var(--accent) 55%, #7d1024);
+}
+.cover.hero-sleeve {
+  color: #fff;
+}
+.hero-sleeve svg {
+  display: block;
 }
 
 .search-bar {
@@ -267,7 +301,7 @@
 
 /* Rows arrive one after the other, quickly, and only the first screenful is staggered. */
 .arrive > * {
-  animation: page-in var(--dur-slow) var(--ease) both;
+  animation: page-in var(--dur-slow) var(--ease) backwards;
 }
 .arrive > :nth-child(2) {
   animation-delay: 30ms;
@@ -318,7 +352,7 @@
   background: var(--surface);
   border: 1px solid var(--border);
   box-shadow: var(--shadow);
-  animation: panel-in var(--dur-slow) var(--ease) both;
+  animation: panel-in var(--dur-slow) var(--ease) backwards;
 }
 @keyframes panel-in {
   from {
@@ -363,10 +397,23 @@
   flex: 1;
 }
 .sheet-note {
+  min-height: 1.5em;
   margin: 0;
   color: var(--text-dim);
   font-size: var(--text-sm);
   font-variant-numeric: tabular-nums;
+}
+.sheet-note.err {
+  color: var(--err);
+}
+.text-btn {
+  margin-left: var(--s-2);
+  color: var(--accent-text);
+  font-weight: 600;
+  cursor: pointer;
+}
+.text-btn:hover {
+  text-decoration: underline;
 }
 .sheet-close {
   position: absolute;
@@ -423,6 +470,7 @@
     align-items: center;
     max-height: 82dvh;
     overflow-y: auto;
+    overscroll-behavior: contain;
     padding: 20px;
     box-shadow: var(--shadow-lg);
     animation-name: sheet-in;
@@ -434,7 +482,7 @@
   .pub-results .pub-detail > .cover + div {
     padding-right: 36px;
   }
-  .pub-results .pub-detail > :nth-child(n + 4) {
+  .pub-results .pub-detail > :nth-child(n + 3) {
     grid-column: 1 / -1;
   }
   .pub-sheet-backdrop {
@@ -443,7 +491,7 @@
     inset: 0;
     z-index: calc(var(--z-pop) - 1);
     background: rgba(0, 0, 0, 0.45);
-    animation: fade-in var(--dur) var(--ease) both;
+    animation: fade-in var(--dur) var(--ease) backwards;
   }
 }
 @keyframes sheet-in {
@@ -549,6 +597,11 @@
 .is-current .cover-play .glyph {
   opacity: 1;
 }
+.cover-play:hover .cover-ink,
+.cover-play:focus-visible .cover-ink,
+.is-current .cover-play .cover-ink {
+  opacity: 0;
+}
 @media (hover: none) {
   .cover-play .glyph {
     opacity: 0.85;
@@ -586,7 +639,7 @@
   border: 1px solid var(--border);
   box-shadow: var(--shadow-lg);
   overflow: hidden;
-  animation: dock-in var(--dur-slow) var(--ease) both;
+  animation: dock-in var(--dur-slow) var(--ease) backwards;
 }
 @keyframes dock-in {
   from {
@@ -620,19 +673,23 @@
   font-weight: 500;
   font-variant-numeric: tabular-nums;
 }
-.dock-head > svg {
+.dock-head > svg:last-child {
   margin-left: auto;
   color: var(--text-dim);
   rotate: 90deg;
   transition: rotate var(--dur) var(--ease);
 }
-.dock-head[aria-expanded='false'] > svg {
+.dock-head[aria-expanded='false'] > svg:last-child {
   rotate: -90deg;
 }
 .dock-list {
   max-height: min(320px, 42dvh);
   overflow-y: auto;
-  padding: 0 var(--s-2) var(--s-2);
+  overscroll-behavior: contain;
+  padding: 0 var(--s-1) var(--s-1);
+}
+.dock-list:first-child {
+  padding-top: var(--s-1);
 }
 .dock .pub-item:hover {
   background: none;
@@ -664,7 +721,7 @@
   border: 1px solid var(--border);
   background: color-mix(in srgb, var(--surface) 82%, transparent);
   backdrop-filter: blur(18px);
-  animation: player-in var(--dur-slow) var(--ease) both;
+  animation: player-in var(--dur-slow) var(--ease) backwards;
 }
 @keyframes player-in {
   from {
@@ -733,19 +790,27 @@
 }
 .player input[type='range']::-webkit-slider-thumb {
   appearance: none;
-  width: 12px;
-  height: 12px;
-  margin-top: -4px;
+  width: 14px;
+  height: 14px;
+  margin-top: -5px;
   border-radius: 50%;
-  background: #fff;
-  box-shadow: var(--shadow-sm);
+  background: var(--accent-bright);
+  box-shadow: 0 0 0 3px var(--surface);
 }
 .player input[type='range']::-moz-range-thumb {
-  width: 12px;
-  height: 12px;
+  width: 14px;
+  height: 14px;
   border: 0;
   border-radius: 50%;
-  background: #fff;
+  background: var(--accent-bright);
+  box-shadow: 0 0 0 3px var(--surface);
+}
+
+@media (pointer: coarse) {
+  .player input[type='range'] {
+    height: 32px;
+    margin: -8px 0;
+  }
 }
 
 /* -- member track page ------------------------------------------------------- */
@@ -778,6 +843,9 @@
 .track-hero .sheet-action {
   flex: 0 1 220px;
 }
+.track-hero .sheet-note {
+  margin: var(--s-3) 0;
+}
 @media (max-width: 760px) {
   .track-hero {
     grid-template-columns: minmax(0, 1fr);
@@ -788,7 +856,11 @@
   .track-hero > .cover {
     width: min(240px, 66vw);
   }
-  .track-hero .panel-actions {
+  .track-hero > .cover + div {
+    width: 100%;
+  }
+  .track-hero .panel-actions,
+  .track-hero .row {
     justify-content: center;
   }
 }
@@ -801,10 +873,10 @@
   place-items: center;
   padding: var(--s-6) var(--s-4);
 }
-.gate > div {
+.gate > div:not(.ambience) {
   width: 100%;
   max-width: 380px;
-  animation: page-in var(--dur-slow) var(--ease) both;
+  animation: page-in var(--dur-slow) var(--ease) backwards;
 }
 .gate .brand-mark {
   width: 64px;
@@ -819,6 +891,9 @@
 .gate .lede {
   color: var(--text-dim);
   margin: var(--s-1) 0 var(--s-5);
+}
+.gate h1 + :not(.lede) {
+  margin-top: var(--s-5);
 }
 .gate .btn-primary {
   width: 100%;

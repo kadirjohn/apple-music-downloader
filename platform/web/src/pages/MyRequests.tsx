@@ -8,7 +8,7 @@ import { Button } from '../components/Button'
 import { Cover } from '../components/Cover'
 import { IconDownload, IconRefresh, IconX } from '../components/icons'
 import { inform, notify } from '../components/notify'
-import { Empty, ErrorBanner, StateBadge, TrackListSkeleton, expiresIn, formatDuration, relativeTime, resolutionLabel } from '../components/ui'
+import { Empty, ErrorBanner, StateBadge, TrackListSkeleton, expiresIn, relativeTime, roughly, resolutionLabel } from '../components/ui'
 import { fromMember } from '../downloads/backends'
 import { levelOf, progressLine } from '../downloads/DownloadButton'
 import { useDownloads } from '../downloads/DownloadsProvider'
@@ -152,19 +152,19 @@ function Row({ r, busy, onCancel, onRetry, onFallback }: { r: RequestSnapshot; b
   const line = receiving
     ? progressLine(item)
     : r.queue_position
-      ? `Sırada ${r.queue_position}.${r.eta ? ` · yaklaşık ${formatDuration(r.eta.low_seconds)}–${formatDuration(r.eta.high_seconds)}` : ''}`
+      ? `Sırada ${r.queue_position}.${r.eta ? ` · yaklaşık ${roughly(r.eta.high_seconds)}` : ''}`
       : expired
         ? 'Dosya artık sunucuda değil.'
         : r.availability?.available_until
-          ? `Dosya sunucuda ${expiresIn(r.availability.available_until)} daha kalacak`
+          ? `Sunucuda ${expiresIn(r.availability.available_until)} daha kalır`
           : ''
 
   return (
     <div className="list-item">
       <Cover title={r.title ?? '?'} level={receiving ? levelOf(item) : undefined} />
       <div className="grow">
-        <div className="row-between" style={{ justifyContent: 'flex-start' }}>
-          <Link to={`/tracks/${r.track_id}`} className="truncate" style={{ flexGrow: 0, fontWeight: 650, color: 'var(--text)' }}>
+        <div className="row" style={{ gap: 'var(--s-1) var(--s-2)' }}>
+          <Link to={`/tracks/${r.track_id}`} className="truncate" style={{ fontWeight: 650, color: 'var(--text)' }}>
             {r.title ?? r.track_id}
           </Link>
           <StateBadge state={r.state} />
@@ -175,10 +175,10 @@ function Row({ r, busy, onCancel, onRetry, onFallback }: { r: RequestSnapshot; b
         </div>
         {line && <div className="small faint">{line}</div>}
       </div>
-      <div className="row" style={{ gap: 'var(--s-2)' }}>
+      <div className="actions">
         {canDownload && (
-          <Button size="sm" icon={<IconDownload size={15} />} busy={receiving} disabled={busy || receiving} onClick={() => void collect(fromMember(r))}>
-            İndir
+          <Button size="sm" icon={<IconDownload size={15} />} busy={receiving} disabled={busy || receiving} aria-label="İndir" title="İndir" onClick={() => void collect(fromMember(r))}>
+            <span className="label">İndir</span>
           </Button>
         )}
         {canFallback && (

@@ -72,6 +72,19 @@ test.describe('mobile download', () => {
 
     const action = await openFirstResult(page, 'Night')
 
+    // The sheet stands at the thumb, on the bottom edge of the screen.
+    const height = page.viewportSize()!.height
+    await expect
+      .poll(async () => {
+        const box = (await page.locator('.pub-detail').boundingBox())!
+        return Math.round(height - (box.y + box.height))
+      })
+      .toBeLessThanOrEqual(12)
+    const sheet = (await page.locator('.pub-detail').boundingBox())!
+    expect(sheet.y).toBeGreaterThan(height / 3)
+    const close = (await page.getByRole('button', { name: 'Kapat', exact: true }).boundingBox())!
+    expect(close.y - sheet.y).toBeLessThan(40)
+
     // One press. The sheet stays open, the button follows the file, and the file arrives by
     // itself: no second button, nothing behind the scrim to reach for.
     const [download] = await Promise.all([page.waitForEvent('download', { timeout: 45_000 }), action.click()])

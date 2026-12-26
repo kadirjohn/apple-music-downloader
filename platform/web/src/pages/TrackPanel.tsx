@@ -8,7 +8,7 @@ import { IconShare, IconX } from '../components/icons'
 import { Toggle } from '../components/Toggle'
 import { Empty, clockDuration, formatBytes } from '../components/ui'
 import type { Wanted } from '../downloads/backends'
-import { DownloadButton, levelOf, progressLine } from '../downloads/DownloadButton'
+import { DownloadButton, DownloadNote, levelOf } from '../downloads/DownloadButton'
 import { useDownloads } from '../downloads/DownloadsProvider'
 import { shareTrack } from '../share'
 
@@ -44,8 +44,6 @@ export function TrackPanel({
   const panel = useRef<HTMLElement>(null)
   const wanted = wantedOf(track)
   const item = downloads.forTrack(track.track_id)
-  const kept = wanted && downloads.saved(wanted.trackId, wanted.profileId, wanted.revision)
-  const note = item ? progressLine(item) : kept ? 'Bu tarayıcıda bir kopyası var; sunucuya gitmeden iner' : ''
   const profile = track.profiles[0]
 
   // Focus follows the panel in, so Escape closes it and a screen reader is taken to it. The
@@ -91,9 +89,7 @@ export function TrackPanel({
           }
         />
       </div>
-      <p className="sheet-note" aria-live="polite">
-        {note}
-      </p>
+      <DownloadNote wanted={wanted} />
       <div className="toggle-row">
         <Toggle
           label="Bu tarayıcıda da sakla"

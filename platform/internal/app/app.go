@@ -275,7 +275,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	}
 
 	grantSvc := &delivery.GrantService{DB: d, Staging: staging, Library: libraryStore,
-		Objects: objectStore, GrantTTL: cfg.DownloadGrantTTL, MaxStream: cfg.StreamMaxDuration, Now: utcNow}
+		Objects: objectStore, Events: emitter, GrantTTL: cfg.DownloadGrantTTL, MaxStream: cfg.StreamMaxDuration, Now: utcNow}
 
 	fallbackSvc := &delivery.FallbackService{DB: d, Now: utcNow, Events: eventStore,
 		// A failed native delivery must be able to produce a web copy from the

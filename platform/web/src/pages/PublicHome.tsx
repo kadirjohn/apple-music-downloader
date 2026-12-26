@@ -106,9 +106,9 @@ export function PublicHome() {
         <div>
           {/* The heading stays while results are shown: a page that loses its title reads
               like another site. */}
-          <h1>Parçanı bul.</h1>
+          <h1>Keep it offline</h1>
           {!searched && (
-            <p className="lede">Adıyla ara ya da Apple Music bağlantısını yapıştır. Dosya hazır olunca kendiliğinden iner.</p>
+            <p className="lede">Apple Music'ten bir şarkı bağlantısı yapıştır</p>
           )}
           <form className={`search-bar ${isLink ? 'is-link' : ''}`} role="search" onSubmit={submit}>
             <span className="glyph">{searching ? <Equalizer /> : <IconSearch size={20} />}</span>
@@ -118,7 +118,7 @@ export function PublicHome() {
               enterKeyHint="search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Parça ya da bağlantı"
+              placeholder="Ara"
               aria-label="Parça ara"
               autoComplete="off"
               autoCapitalize="none"

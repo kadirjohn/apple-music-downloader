@@ -62,24 +62,33 @@
 .brand {
   display: inline-flex;
   align-items: center;
-  gap: var(--s-2);
-  font-weight: 750;
-  font-size: var(--text-md);
-  letter-spacing: -0.02em;
+  gap: 3.5px;
+  font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Inter Variable', system-ui, sans-serif;
+  font-weight: 560;
+  font-size: 19px;
+  line-height: 1;
+  letter-spacing: -0.025em;
   color: var(--text);
 }
 .brand.capsule {
-  padding: 0 18px 0 8px;
+  padding: 0 18px 0 16px;
 }
 .brand:hover {
   text-decoration: none;
 }
 .brand-mark {
-  display: grid;
-  place-items: center;
-  width: 30px;
-  height: 30px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   flex: none;
+}
+.apple-mark {
+  display: block;
+  transform: translateY(-1.5px);
+}
+.brand-wordmark {
+  display: inline-block;
+  font-feature-settings: 'cv01', 'cv02', 'ss01';
 }
 
 /* Brand mark choreography: plays once on load, settles cleanly, never loops while idle. */
@@ -1166,7 +1175,9 @@ td .row {
     gap: 8px;
   }
   .brand.capsule {
-    padding: 0 8px;
+    min-width: var(--bar-h);
+    padding: 0 14px;
+    justify-content: center;
   }
   .brand.capsule > span:last-child {
     display: none;

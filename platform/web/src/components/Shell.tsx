@@ -5,7 +5,7 @@ import { GlassToaster } from '@/components/liquid-glass/glass-toast'
 import { DownloadDock } from '../downloads/DownloadDock'
 import { MiniPlayer, usePlayer } from '../player/player'
 import { Button } from './Button'
-import { BrandIcon } from './BrandMark'
+import { AppleLogo } from './BrandMark'
 import { ConfirmHost } from './confirm'
 import { setAmbience } from './Cover'
 import { IconMoon, IconSun } from './icons'
@@ -42,12 +42,12 @@ export function Shell({ home, bar, tabbar, children }: { home: string; bar: Reac
       </a>
       <div className="ambience" aria-hidden="true" />
       <header className="topbar pub-header">
-        <Link to={home} className="brand capsule" aria-label="AMDL ana sayfa" data-glass-host="">
+        <Link to={home} className="brand capsule" aria-label="Music ana sayfa" data-glass-host="">
           <GlassLayer surface="hybrid" />
           <span className="brand-mark">
-            <BrandIcon size={30} animated />
+            <AppleLogo size={19} />
           </span>
-          <span translate="no">AMDL</span>
+          <span className="brand-wordmark" translate="no">Music</span>
         </Link>
         {bar}
       </header>

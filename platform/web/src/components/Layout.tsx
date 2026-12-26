@@ -29,7 +29,7 @@ export function Layout() {
   const isAdmin = Boolean(user?.is_admin)
 
   useEffect(() => {
-    document.title = `${TITLES.find(([p]) => pathname.startsWith(p))?.[1] ?? 'Ara'} · AMDL`
+    document.title = `${TITLES.find(([p]) => pathname.startsWith(p))?.[1] ?? 'Ara'} · Music`
   }, [pathname])
 
   const items = useMemo<NavItem[]>(

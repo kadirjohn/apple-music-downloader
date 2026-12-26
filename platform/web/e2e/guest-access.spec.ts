@@ -147,7 +147,7 @@ test.describe('public access', () => {
     await setAccess(request, false)
     await page.goto('/public')
 
-    await expect(page.getByRole('heading', { name: 'Parçanı bul.' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Keep it offline' })).toBeVisible()
     await expect(page.getByRole('link', { name: 'Giriş yap' })).toBeVisible()
     // No member navigation leaks onto the public surface.
     await expect(page.getByRole('link', { name: 'Taleplerim' })).toHaveCount(0)

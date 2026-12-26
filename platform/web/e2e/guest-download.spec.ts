@@ -158,7 +158,7 @@ test.describe('guest download', () => {
     await Promise.all([page.waitForEvent('download', { timeout: 45_000 }), page.locator('.pub-detail button.primary').click()])
     // The other tab looks again when it is reloaded, and must still leave the file alone.
     await other.reload()
-    await expect(other.getByRole('heading', { name: 'Parçanı bul.' })).toBeVisible()
+    await expect(other.getByRole('heading', { name: 'Keep it offline' })).toBeVisible()
     await other.waitForLoadState('networkidle')
     expect(started).toBe(false)
   })

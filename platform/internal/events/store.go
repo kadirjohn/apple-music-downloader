@@ -26,25 +26,28 @@ func NewStore(d *db.DB) *Store {
 	return &Store{DB: d, Now: func() time.Time { return time.Now().UTC() }}
 }
 
-// Append writes an event inside the caller's transaction.
-func (s *Store) Append(ctx context.Context, tx *sql.Tx, ev domain.Event) error {
+// Append writes an event inside the caller's transaction and returns its ledger id.
+func (s *Store) Append(ctx context.Context, tx *sql.Tx, ev domain.Event) (int64, error) {
 	return s.AppendTx(ctx, tx, ev)
 }
 
 // AppendTx is Append for any DBTX (db owns the interface).
-func (s *Store) AppendTx(ctx context.Context, tx db.DBTX, ev domain.Event) error {
+func (s *Store) AppendTx(ctx context.Context, tx db.DBTX, ev domain.Event) (int64, error) {
 	if ev.PayloadJSON == "" {
 		ev.PayloadJSON = "{}"
 	}
 	if ev.CreatedAt.IsZero() {
 		ev.CreatedAt = s.Now()
 	}
-	_, err := tx.ExecContext(ctx, `
+	res, err := tx.ExecContext(ctx, `
 		INSERT INTO events (event_type, entity_kind, entity_id, actor_user_id, audience_scope, payload_json, created_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?)`,
 		ev.EventType, ev.EntityKind, ev.EntityID, string(ev.ActorUserID), ev.AudienceScope,
 		ev.PayloadJSON, db.ToMS(ev.CreatedAt))
-	return err
+	if err != nil {
+		return 0, err
+	}
+	return res.LastInsertId()
 }
 
 // Since returns events with id > cursor that the audience may see. An empty audience

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { adminApi, type DashboardResponse } from '../../api/endpoints'
+import { Button } from '../../components/Button'
 import { ApiError } from '../../api/client'
 import {
   Empty,
@@ -10,44 +11,39 @@ import {
   Stat,
   stateLabel,
 } from '../../components/ui'
-import { IconAlert, IconGauge, IconRefresh } from '../../components/icons'
+import { IconAlert, IconRefresh } from '../../components/icons'
 
 export function Dashboard() {
   const [data, setData] = useState<DashboardResponse | null>(null)
-  const [raw, setRaw] = useState('')
   const [days, setDays] = useState(30)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
+  const [asked, setAsked] = useState(0)
 
   useEffect(() => {
+    let left = false
     setLoading(true)
     setError('')
     adminApi
       .dashboard(days)
       .then((d) => {
-        setData(d)
-        setRaw(JSON.stringify(d))
+        if (!left) setData(d)
       })
-      .catch((err) => {
-        // If the shape is not what this page expects, keep the payload so the failure
-        // is diagnosable instead of showing a blank "panel yüklenemedi".
+      .catch((err: unknown) => {
+        if (left) return
         setError(err instanceof ApiError ? err.message : 'Panel yüklenemedi.')
         setData(null)
       })
-      .finally(() => setLoading(false))
-  }, [days])
+      .finally(() => {
+        if (!left) setLoading(false)
+      })
+    return () => {
+      left = true
+    }
+  }, [days, asked])
 
   if (loading && !data) return <Skeleton lines={6} />
-  if (error) return <ErrorBanner message={error} />
-
-  if (!data) {
-    return (
-      <Empty
-        title="Panel verisi okunamadı"
-        hint={raw ? 'Sunucu yanıtı beklenen biçimde değil.' : 'Yeniden deneyin.'}
-      />
-    )
-  }
+  if (error || !data?.summary) return <ErrorBanner message={error || 'Sunucunun yanıtı okunamadı.'} onRetry={() => setAsked((n) => n + 1)} />
 
   const s = data.summary
   const maxDaily = Math.max(1, ...s.daily.map((d) => d.requests))
@@ -61,21 +57,26 @@ export function Dashboard() {
     <div className="stack">
       <div className="page-title">
         <h1>Genel bakış</h1>
-        <span className="sub">Son {days} gün</span>
         <span className="spacer" />
         <select
           value={days}
           onChange={(e) => setDays(Number(e.target.value))}
           aria-label="Dönem"
-          style={{ width: 'auto' }}
+          className="compact"
         >
-          <option value={7}>7 gün</option>
-          <option value={30}>30 gün</option>
-          <option value={90}>90 gün</option>
+          <option value={7}>Son 7 gün</option>
+          <option value={30}>Son 30 gün</option>
+          <option value={90}>Son 90 gün</option>
         </select>
-        <button className="ghost icon" onClick={() => setDays(days)} aria-label="Yenile" title="Yenile">
-          <IconRefresh size={16} />
-        </button>
+        <Button
+          variant="glass"
+          iconOnly
+          icon={<IconRefresh />}
+          busy={loading}
+          onClick={() => setAsked((n) => n + 1)}
+          aria-label="Yenile"
+          title="Yenile"
+        />
       </div>
 
       <div className="stat-grid">
@@ -138,7 +139,7 @@ export function Dashboard() {
           </>
         )}
         <p className="small faint" style={{ marginTop: 'var(--s-3)' }}>
-          Telemetri kapsamı: {s.telemetry_coverage || 'bilinmiyor'}
+          Telemetri kapsamı: {stateLabel(s.telemetry_coverage || 'unknown')}
         </p>
       </div>
 
@@ -146,7 +147,6 @@ export function Dashboard() {
         <div className="card">
           <div className="card-header">
             <h2>Kuyruk durumu</h2>
-            <IconGauge size={16} />
           </div>
           {Object.keys(data.queue_depth ?? {}).length === 0 ? (
             <p className="muted small">Kuyruk boş.</p>

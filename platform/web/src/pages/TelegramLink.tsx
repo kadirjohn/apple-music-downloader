@@ -1,15 +1,11 @@
 import { useEffect, useState } from 'react'
 import { ApiError } from '../api/client'
 import { myTelegramApi, type TelegramLinkState, type TelegramLinkToken } from '../api/endpoints'
-import {
-  Empty,
-  ErrorBanner,
-  InfoBanner,
-  Notice,
-  relativeTime,
-  Skeleton,
-} from '../components/ui'
+import { Button } from '../components/Button'
 import { IconCheck, IconTelegram } from '../components/icons'
+import { notify, warn } from '../components/notify'
+import { Empty, ErrorBanner, InfoBanner, relativeTime, Skeleton } from '../components/ui'
+import { copy } from '../share'
 
 // TelegramLink is the authenticated half of the account-link flow. The token is minted
 // here, in a session, and redeemed in the bot with /link <kod>; the bot never mints one.
@@ -17,7 +13,6 @@ export function TelegramLink() {
   const [state, setState] = useState<TelegramLinkState | null>(null)
   const [token, setToken] = useState<TelegramLinkToken | null>(null)
   const [error, setError] = useState('')
-  const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
 
   async function refresh() {
@@ -36,7 +31,6 @@ export function TelegramLink() {
   async function link(botId: string) {
     setBusy(true)
     setError('')
-    setNotice('')
     try {
       setToken(await myTelegramApi.link(botId))
       await refresh()
@@ -50,11 +44,10 @@ export function TelegramLink() {
   async function unlink(botId: string) {
     setBusy(true)
     setError('')
-    setNotice('')
     try {
       await myTelegramApi.unlink(botId)
       setToken(null)
-      setNotice('Bağlantı kaldırıldı.')
+      notify('Bağlantı kaldırıldı')
       await refresh()
     } catch (e) {
       setError(e instanceof ApiError ? e.message : 'Bağlantı kaldırılamadı.')
@@ -63,13 +56,9 @@ export function TelegramLink() {
     }
   }
 
-  async function copy(text: string) {
-    try {
-      await navigator.clipboard.writeText(text)
-      setNotice('Komut kopyalandı.')
-    } catch {
-      setError('Panoya kopyalanamadı; komutu elle seçebilirsiniz.')
-    }
+  async function copyCommand(text: string) {
+    if (await copy(text)) notify('Komut kopyalandı')
+    else warn('Kopyalanamadı', { description: 'Komutu seçip elle kopyalayabilirsiniz.' })
   }
 
   if (!state && !error) return <Skeleton lines={4} />
@@ -80,19 +69,17 @@ export function TelegramLink() {
     <div className="stack">
       <div className="page-title">
         <h1>Telegram bağlantısı</h1>
-        <span className="sub">Bot üzerinden taleplerinizi takip edin</span>
       </div>
 
-      <p className="muted">
-        Bağlandığında bot yalnızca sizin taleplerinizi gösterir. Telegram kimliğiniz ham olarak
-        saklanmaz; anahtarlı bir özet ve şifreli sohbet kimliği tutulur.
+      <p className="muted" style={{ maxWidth: '62ch' }}>
+        Bağlandığında dosyalarınız Telegram’a gelir ve bot yalnızca sizin taleplerinizi gösterir. Telegram kimliğiniz açık
+        hâliyle saklanmaz.
       </p>
 
       {error && <ErrorBanner message={error} onRetry={refresh} />}
-      {notice && <Notice message={notice} />}
 
       {state && !state.vault_configured && (
-        <InfoBanner message="Sunucuda şifreleme anahtarı tanımlı olmadığı için hesap bağlama kullanılamıyor. Yönetici PLATFORM_MASTER_KEY_FILE ayarını yapmalı." />
+        <InfoBanner message="Hesap bağlama henüz kullanılamıyor: sunucuda şifreleme anahtarı tanımlı değil. Yöneticiye haber verin." />
       )}
 
       <div className="card">
@@ -120,9 +107,9 @@ export function TelegramLink() {
                       <div className="small muted">Bağlandı {relativeTime(l.consented_at)}</div>
                     </div>
                   </div>
-                  <button className="danger sm" disabled={busy} onClick={() => unlink(l.bot_id)}>
+                  <Button variant="danger" size="sm" disabled={busy} onClick={() => void unlink(l.bot_id)}>
                     Bağlantıyı kaldır
-                  </button>
+                  </Button>
                 </div>
               )
             })}
@@ -156,16 +143,9 @@ export function TelegramLink() {
                       {b.display_name && <div className="small muted">{b.display_name}</div>}
                     </div>
                   </div>
-                  <button disabled={busy || linked} onClick={() => link(b.bot_id)}>
-                    {linked ? (
-                      <>
-                        <IconCheck size={14} />
-                        Bağlı
-                      </>
-                    ) : (
-                      'Kod üret'
-                    )}
-                  </button>
+                  <Button icon={linked ? <IconCheck size={14} /> : undefined} disabled={busy || linked} onClick={() => void link(b.bot_id)}>
+                    {linked ? 'Bağlı' : 'Kod üret'}
+                  </Button>
                 </div>
               )
             })}
@@ -195,13 +175,12 @@ export function TelegramLink() {
             {token.command}
           </div>
           <div className="row">
-            <a href={token.deep_link} target="_blank" rel="noreferrer">
-              <button className="primary">
-                <IconTelegram size={16} />
+            <Button variant="primary" asChild>
+              <a href={token.deep_link} target="_blank" rel="noreferrer">
                 Botu aç
-              </button>
-            </a>
-            <button onClick={() => copy(token.command)}>Komutu kopyala</button>
+              </a>
+            </Button>
+            <Button onClick={() => void copyCommand(token.command)}>Komutu kopyala</Button>
           </div>
           <p className="small faint">
             Bağlantı tamamlandığında bu sayfayı yenileyin; hesap "Aktif bağlantılar" altında

@@ -16,11 +16,11 @@ test('admin can open Telegram onboarding and sees a clear failure for a bad toke
   await page.getByLabel('Yönetim bölümleri').getByRole('link', { name: 'Telegram' }).click()
 
   await expect(page.getByRole('heading', { name: 'Telegram' })).toBeVisible()
-  await expect(page.getByText('Kayıtlı bot yok.')).toBeVisible()
+  await expect(page.getByText('Kayıtlı bot yok')).toBeVisible()
 
   await page.getByLabel('Bot token').fill('999:invalid-token')
   await page.getByRole('button', { name: 'Bot ekle' }).click()
   // An unreachable token surfaces an actionable error instead of a fake success.
   await expect(page.getByRole('alert')).toBeVisible({ timeout: 20_000 })
-  await expect(page.getByText('Kayıtlı bot yok.')).toBeVisible()
+  await expect(page.getByText('Kayıtlı bot yok')).toBeVisible()
 })

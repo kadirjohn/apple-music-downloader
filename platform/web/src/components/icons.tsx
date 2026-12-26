@@ -306,3 +306,46 @@ export function IconPaste(p: IconProps) {
     </svg>
   )
 }
+
+export function IconShare(p: IconProps) {
+  return (
+    <Svg {...p}>
+      <path d="M12 15V3" />
+      <path d="m8 7 4-4 4 4" />
+      <path d="M8 11H6.5A1.5 1.5 0 0 0 5 12.5v7A1.5 1.5 0 0 0 6.5 21h11a1.5 1.5 0 0 0 1.5-1.5v-7a1.5 1.5 0 0 0-1.5-1.5H16" />
+    </Svg>
+  )
+}
+
+export function IconPlay(p: IconProps) {
+  return (
+    <Svg {...p} fill="currentColor">
+      <path d="M8 5.5v13l10.5-6.5Z" />
+    </Svg>
+  )
+}
+
+export function IconPause(p: IconProps) {
+  return (
+    <Svg {...p} fill="currentColor">
+      <path d="M8 5.5v13M16 5.5v13" strokeWidth={3.5} />
+    </Svg>
+  )
+}
+
+export function IconDevice(p: IconProps) {
+  return (
+    <Svg {...p}>
+      <rect x="3" y="4" width="18" height="13" rx="2.5" />
+      <path d="M12 8v5m-2.2-2 2.2 2.2 2.2-2.2M8 21h8" />
+    </Svg>
+  )
+}
+
+export function IconTrash(p: IconProps) {
+  return (
+    <Svg {...p}>
+      <path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2" />
+    </Svg>
+  )
+}

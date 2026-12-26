@@ -296,7 +296,6 @@ func (s *Server) handleCreateRequest(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, status, code, msg)
 		return
 	}
-	s.publishRequestEvent(r, out.Request)
 	status := http.StatusCreated
 	if out.Idempotent {
 		status = http.StatusOK

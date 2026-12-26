@@ -1,7 +1,9 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { ApiError } from '../../api/client'
 import { adminApi, type AdminTrack, type IngestResult } from '../../api/endpoints'
-import { ErrorBanner } from '../../components/ui'
+import { Button } from '../../components/Button'
+import { IconFile, IconUpload } from '../../components/icons'
+import { ErrorBanner, Skeleton, clockDuration, formatBytes } from '../../components/ui'
 
 // Upload lets a maintainer add audio they produced or are licensed to distribute.
 // The server streams the file to private staging and verifies it; nothing is published
@@ -16,7 +18,7 @@ export function Upload() {
   const [busy, setBusy] = useState(false)
   const [result, setResult] = useState<IngestResult | null>(null)
   const [error, setError] = useState('')
-  const inputRef = useRef<HTMLInputElement>(null)
+  const [over, setOver] = useState(false)
 
   useEffect(() => {
     adminApi
@@ -43,7 +45,6 @@ export function Upload() {
       const res = await adminApi.ingestUpload(trackId, profileId, file, setProgress)
       setResult(res)
       setFile(null)
-      if (inputRef.current) inputRef.current.value = ''
     } catch (e) {
       setError(e instanceof ApiError ? e.message : 'Yükleme başarısız oldu.')
     } finally {
@@ -51,26 +52,25 @@ export function Upload() {
     }
   }
 
-  if (!tracks && !error) return <div className="skeleton" style={{ height: 120 }} />
+  if (!tracks && !error) return <Skeleton lines={5} />
   if (error && !tracks) return <ErrorBanner message={error} />
 
   return (
     <div className="stack">
       <h1>Dosya yükle</h1>
       <p className="muted">
-        Dağıtım hakkına sahip olduğunuz ses dosyasını (WAV, FLAC, M4A, MP3, OGG) ekleyin. Dosya
-        geçici alanda doğrulanır; yayına yalnızca bir talep geldiğinde alınır.
+        Dağıtma hakkınız olan bir ses dosyasını bir parçaya bağlayın. Dosya önce doğrulanır, ilk talep geldiğinde kullanılır.
       </p>
       {error && <ErrorBanner message={error} />}
 
       <div className="card stack">
         <div>
           <label htmlFor="track">Parça</label>
-          <select id="track" value={trackId} onChange={(e) => setTrackId(e.target.value)} style={{ width: '100%' }}>
+          <select id="track" value={trackId} onChange={(e) => setTrackId(e.target.value)}>
             <option value="">Seçin…</option>
             {(tracks ?? []).map((t) => (
               <option key={t.track_id} value={t.track_id}>
-                {t.title} — {t.artist}
+                {t.title} · {t.artist}
                 {t.rights_mapped ? '' : ' (hak kaydı yok)'}
               </option>
             ))}
@@ -78,7 +78,7 @@ export function Upload() {
         </div>
         <div>
           <label htmlFor="profile">Kalite profili</label>
-          <select id="profile" value={profileId} onChange={(e) => setProfileId(e.target.value)} style={{ width: '100%' }}>
+          <select id="profile" value={profileId} onChange={(e) => setProfileId(e.target.value)}>
             {profiles.length === 0 && <option value="">Kullanılabilir profil yok</option>}
             {profiles.map((p) => (
               <option key={p.profile_id} value={p.profile_id}>
@@ -87,27 +87,48 @@ export function Upload() {
             ))}
           </select>
         </div>
-        <div>
-          <label htmlFor="file">Ses dosyası</label>
+        <label
+          className={`dropzone ${over ? 'over' : ''}`}
+          onDragOver={(e) => {
+            e.preventDefault()
+            setOver(true)
+          }}
+          onDragLeave={() => setOver(false)}
+          onDrop={(e) => {
+            e.preventDefault()
+            setOver(false)
+            const dropped = e.dataTransfer.files[0]
+            if (dropped) setFile(dropped)
+          }}
+        >
+          {file ? <IconFile size={28} /> : <IconUpload size={28} />}
+          <strong>{file ? file.name : 'Dosyayı buraya bırakın ya da seçin'}</strong>
+          <span className="small">{file ? formatBytes(file.size) : 'WAV, FLAC, M4A, MP3 ya da OGG'}</span>
           <input
-            id="file"
-            ref={inputRef}
             type="file"
+            aria-label="Ses dosyası"
             accept=".wav,.flac,.m4a,.mp3,.ogg,audio/*"
-            onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+            onChange={(e) => {
+              if (e.target.files?.[0]) setFile(e.target.files[0])
+              // The same file can be chosen again after a failed attempt.
+              e.target.value = ''
+            }}
           />
-        </div>
+        </label>
         {busy && (
-          <div>
-            <div className="muted small">Yükleniyor… {Math.round(progress * 100)}%</div>
-            <progress value={progress} max={1} style={{ width: '100%' }} />
+          <div role="status">
+            <div className="row-between small muted" style={{ marginBottom: 6 }}>
+              <span>{progress < 1 ? 'Yükleniyor' : 'Doğrulanıyor'}</span>
+              <span>%{Math.round(progress * 100)}</span>
+            </div>
+            <div className="meter">
+              <span style={{ width: `${progress * 100}%` }} />
+            </div>
           </div>
         )}
-        <div className="row">
-          <button className="primary" onClick={submit} disabled={busy || !trackId || !profileId || !file}>
-            Yükle
-          </button>
-        </div>
+        <Button variant="primary" onClick={() => void submit()} busy={busy} disabled={busy || !trackId || !profileId || !file}>
+          Yükle
+        </Button>
       </div>
 
       {result && (
@@ -116,7 +137,7 @@ export function Upload() {
           <div className="table-wrap"><table className="responsive">
             <tbody>
               <tr>
-                <th>Konteyner</th>
+                <th>Biçim</th>
                 <td>
                   {result.container} / {result.codec}
                 </td>
@@ -127,7 +148,7 @@ export function Upload() {
               </tr>
               <tr>
                 <th>Süre</th>
-                <td>{result.duration_ms ? `${Math.round(result.duration_ms / 1000)} sn` : '—'}</td>
+                <td>{clockDuration(result.duration_ms)}</td>
               </tr>
               <tr>
                 <th>SHA-256</th>
@@ -138,7 +159,7 @@ export function Upload() {
                 <td className="mono">{result.asset_id}</td>
               </tr>
               <tr>
-                <th>Geri getirilebilirlik</th>
+                <th>Geri getirme</th>
                 <td>
                   {result.recoverability === 'location_only' ? (
                     <span className="badge warn">Yalnızca konumdan</span>
@@ -159,10 +180,4 @@ export function Upload() {
       )}
     </div>
   )
-}
-
-function formatBytes(n: number): string {
-  if (n < 1024) return `${n} B`
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`
-  return `${(n / (1024 * 1024)).toFixed(1)} MB`
 }

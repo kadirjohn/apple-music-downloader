@@ -40,7 +40,7 @@ test('a preset can be chosen with the keyboard alone', async ({ page }) => {
   await login(page)
   await page.getByRole('link', { name: 'Depolama' }).click()
 
-  const cards = page.getByRole('radiogroup', { name: 'Depolama preseti' }).getByRole('radio')
+  const cards = page.getByRole('radiogroup', { name: 'Depolama yöntemi' }).getByRole('radio')
   await expect(cards).toHaveCount(4)
   // Every card exposes a localized title, never the raw enum key.
   for (const text of await cards.allInnerTexts()) {

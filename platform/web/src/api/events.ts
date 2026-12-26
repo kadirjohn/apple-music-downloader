@@ -16,6 +16,8 @@ export interface SubscribeOptions {
   onEvent: (ev: StreamEvent) => void
   /** Called when the stream reconnects after a gap, so callers can refetch state. */
   onResync?: () => void
+  /** Called whenever the stream opens (true) or drops (false). */
+  onOpen?: (open: boolean) => void
   /** Fallback poll interval when SSE is unavailable (ms). Default 5000. */
   pollIntervalMs?: number
   /** The polling fallback, used when SSE cannot connect. */
@@ -71,6 +73,7 @@ export function connect(opts: SubscribeOptions): () => void {
     source.onopen = () => {
       retry = 0
       stopPolling()
+      opts.onOpen?.(true)
     }
     // The server names its events; listen for each type the platform emits.
     for (const type of EVENT_TYPES) {
@@ -81,6 +84,7 @@ export function connect(opts: SubscribeOptions): () => void {
       source?.close()
       source = null
       if (closed) return
+      opts.onOpen?.(false)
       // Back off, then fall back to polling so the UI stays correct if the stream is
       // blocked (some proxies buffer event streams).
       retry++

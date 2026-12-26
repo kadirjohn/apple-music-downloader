@@ -1,78 +1,59 @@
-import { useEffect, useState } from 'react'
-import { Navigate, Route, Routes } from 'react-router-dom'
+import { Suspense, lazy, type ReactNode } from 'react'
+import { Navigate, Route, Routes, useLocation, useParams } from 'react-router-dom'
+import { useGuestOpen } from './api/status'
 import { useAuth } from './auth/AuthContext'
-import { statusApi } from './api/endpoints'
 import { Layout } from './components/Layout'
-import { Login } from './pages/Login'
-import { AcceptInvite } from './pages/AcceptInvite'
-import { Search } from './pages/Search'
-import { Track } from './pages/Track'
-import { MyRequests } from './pages/MyRequests'
-import { Account } from './pages/Account'
-import { TelegramLink } from './pages/TelegramLink'
-import { AdminLayout } from './pages/admin/AdminLayout'
-import { Dashboard } from './pages/admin/Dashboard'
-import { Queue } from './pages/admin/Queue'
-import { AdminRequests } from './pages/admin/AdminRequests'
-import { Users } from './pages/admin/Users'
-import { Storage } from './pages/admin/Storage'
-import { Providers } from './pages/admin/Providers'
-import { Maintenance } from './pages/admin/Maintenance'
-import { Backups } from './pages/admin/Backups'
-import { Library } from './pages/admin/Library'
-import { Upload } from './pages/admin/Upload'
-import { Assets } from './pages/admin/Assets'
-import { Rights } from './pages/admin/Rights'
-import { Deliveries } from './pages/admin/Deliveries'
-import { Telegram } from './pages/admin/Telegram'
-import { RemoteStore } from './pages/admin/RemoteStore'
-import { Access } from './pages/admin/Access'
 import { PublicLayout } from './components/PublicLayout'
-import { PublicHome } from './pages/PublicHome'
+import { Skeleton } from './components/ui'
+import { AcceptInvite } from './pages/AcceptInvite'
+import { Account } from './pages/Account'
 import { DeviceLibrary } from './pages/DeviceLibrary'
+import { Login } from './pages/Login'
+import { MyRequests } from './pages/MyRequests'
+import { PublicHome, SharedTrack } from './pages/PublicHome'
+import { Search } from './pages/Search'
+import { TelegramLink } from './pages/TelegramLink'
+import { Track } from './pages/Track'
+
+// A visitor who came for one song should not download the operator's console.
+const Admin = lazy(() => import('./pages/admin'))
 
 /**
- * The landing redirect for someone who is not signed in.
- *
- * Sending every anonymous visit to /login made the public catalog unreachable through the
- * site's own front door: an operator who opened guest access still saw a sign-in wall at
- * `/`. When login is not required, `/` belongs to the public page; when it is, sign-in is
- * the only honest destination. The setting is read from the same /status call the app
- * already makes, and any failure is treated as "login required" — the safe default.
+ * Members only. Someone who is not signed in goes to the visitors' page when the operator
+ * has opened it, and to sign-in otherwise; a status that cannot be read counts as closed.
+ * The page they came for is remembered either way.
  */
-function useGuestOpen(): boolean | null {
-  const [open, setOpen] = useState<boolean | null>(null)
-  useEffect(() => {
-    let cancelled = false
-    statusApi
-      .status()
-      .then((s) => {
-        if (!cancelled) setOpen(!s.login_required)
-      })
-      .catch(() => {
-        if (!cancelled) setOpen(false)
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [])
-  return open
-}
-
-function RequireAuth({ children }: { children: React.ReactNode }) {
+function RequireAuth({ children }: { children: ReactNode }) {
   const { user, loading } = useAuth()
   const guestOpen = useGuestOpen()
-  if (loading || (!user && guestOpen === null)) return <div className="main">Yükleniyor…</div>
-  if (!user) return <Navigate to={guestOpen ? '/public' : '/login'} replace />
+  const { pathname } = useLocation()
+  const shared = /^\/tracks\/([^/]+)$/.exec(pathname)?.[1]
+  if (loading || (!user && guestOpen === undefined)) return <Loading />
+  if (user) return <>{children}</>
+  if (guestOpen) return <Navigate to={shared ? `/public/t/${shared}` : '/public'} replace />
+  return <Navigate to={pathname === '/' ? '/login' : `/login?next=${encodeURIComponent(pathname)}`} replace />
+}
+
+function RequireAdmin({ children }: { children: ReactNode }) {
+  const { user, loading } = useAuth()
+  const { pathname } = useLocation()
+  if (loading) return <Loading />
+  if (!user) return <Navigate to={`/login?next=${encodeURIComponent(pathname)}`} replace />
+  if (!user.is_admin) return <Navigate to="/" replace />
   return <>{children}</>
 }
 
-function RequireAdmin({ children }: { children: React.ReactNode }) {
-  const { user, loading } = useAuth()
-  if (loading) return <div className="main">Yükleniyor…</div>
-  if (!user) return <Navigate to="/login" replace />
-  if (!user.is_admin) return <Navigate to="/" replace />
-  return <>{children}</>
+function Loading() {
+  return (
+    <div className="main">
+      <Skeleton lines={4} />
+    </div>
+  )
+}
+
+function SharedRoute() {
+  const { trackId = '' } = useParams()
+  return <SharedTrack key={trackId} trackId={trackId} />
 }
 
 export function App() {
@@ -81,36 +62,19 @@ export function App() {
       {/* Outside RequireAuth by design: an invitee has no session yet. */}
       <Route path="/invite" element={<AcceptInvite />} />
       <Route path="/login" element={<Login />} />
-      {/* The public surface deliberately sits outside RequireAuth: a guest has no
-          session, and the layout owns its own theme and navigation. */}
-      <Route element={<PublicLayout />}>
-        <Route path="/public" element={<PublicHome />} />
-        <Route path="/public/device" element={<DeviceLibrary />} />
+      <Route path="/public" element={<PublicLayout />}>
+        <Route index element={<PublicHome />} />
+        <Route path="t/:trackId" element={<SharedRoute />} />
+        <Route path="device" element={<DeviceLibrary home="/public" />} />
       </Route>
       <Route element={<Layout />}>
         <Route index element={<RequireAuth><Search /></RequireAuth>} />
         <Route path="tracks/:trackId" element={<RequireAuth><Track /></RequireAuth>} />
         <Route path="requests" element={<RequireAuth><MyRequests /></RequireAuth>} />
+        <Route path="device" element={<RequireAuth><DeviceLibrary home="/" /></RequireAuth>} />
         <Route path="account" element={<RequireAuth><Account /></RequireAuth>} />
         <Route path="telegram" element={<RequireAuth><TelegramLink /></RequireAuth>} />
-        <Route path="admin" element={<RequireAdmin><AdminLayout /></RequireAdmin>}>
-          <Route index element={<Dashboard />} />
-          <Route path="queue" element={<Queue />} />
-          <Route path="requests" element={<AdminRequests />} />
-          <Route path="deliveries" element={<Deliveries />} />
-          <Route path="telegram" element={<Telegram />} />
-          <Route path="library" element={<Library />} />
-          <Route path="upload" element={<Upload />} />
-          <Route path="assets" element={<Assets />} />
-          <Route path="rights" element={<Rights />} />
-          <Route path="users" element={<Users />} />
-          <Route path="storage" element={<Storage />} />
-          <Route path="remote-store" element={<RemoteStore />} />
-          <Route path="providers" element={<Providers />} />
-          <Route path="maintenance" element={<Maintenance />} />
-          <Route path="access" element={<Access />} />
-          <Route path="backups" element={<Backups />} />
-        </Route>
+        <Route path="admin/*" element={<RequireAdmin><Suspense fallback={<Skeleton lines={6} />}><Admin /></Suspense></RequireAdmin>} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

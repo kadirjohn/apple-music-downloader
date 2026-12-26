@@ -120,7 +120,8 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 			`{"mode":"`+string(st.Mode)+`","version":`+itoa(st.Version)+`}`)
 		ev.AudienceScope = "public"
 		if err := d.Tx(ctx, func(tx *sql.Tx) error {
-			_, err := emitter.Record(ctx, tx, ev)
+			var err error
+			ev, err = emitter.Record(ctx, tx, ev)
 			return err
 		}); err == nil {
 			emitter.PublishAll(events.Pending{ev})

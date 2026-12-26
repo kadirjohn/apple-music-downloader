@@ -72,19 +72,11 @@ test.describe('mobile download', () => {
 
     const action = await openFirstResult(page, 'Night')
 
-    // First press: create the request. The button must not claim the file has arrived.
-    await action.click()
-
-    // The same button now reflects real state until the file is ready or downloadable.
-    await expect(action).toHaveText(/Dosyayı al|İndir|Hazırlanıyor|Sırada|İptal/, { timeout: 45_000 })
-
-    // Wait until the sheet offers the file, then take it — still without touching the
-    // backdrop or the list underneath.
-    await expect(action).toHaveText('Dosyayı al', { timeout: 45_000 })
-    const [download] = await Promise.all([
-      page.waitForEvent('download', { timeout: 30_000 }),
-      action.click(),
-    ])
+    // One press. The sheet stays open, the button follows the file, and the file arrives by
+    // itself: no second button, nothing behind the scrim to reach for.
+    const [download] = await Promise.all([page.waitForEvent('download', { timeout: 45_000 }), action.click()])
+    await expect(page.locator('.pub-detail')).toBeVisible()
+    await expect(action).toHaveAccessibleName('İndirildi')
 
     const fs = await import('node:fs/promises')
     const bytes = await fs.readFile((await download.path())!)
@@ -132,39 +124,23 @@ test.describe('mobile download', () => {
     // download genuinely has to go back to the server. Turning it off afterwards would
     // leave a local copy whose presence changes the button to "Cihazdan indir" — the
     // right behaviour, but it would never exercise the expiry path under test.
-    const keep = page.getByRole('checkbox', { name: /Bu tarayıcıda da sakla/ })
+    const keep = page.getByRole('switch', { name: /Bu tarayıcıda da sakla/ })
     await expect(keep).toBeChecked()
-    await page.locator('label.pub-keep').click()
+    await keep.click()
     await expect(keep).not.toBeChecked()
 
-    await action.click()
-    await expect(action).toHaveText('Dosyayı al', { timeout: 45_000 })
-    const [first] = await Promise.all([page.waitForEvent('download', { timeout: 30_000 }), action.click()])
+    const [first] = await Promise.all([page.waitForEvent('download', { timeout: 45_000 }), action.click()])
     const fs = await import('node:fs/promises')
     const firstBytes = await fs.readFile((await first.path())!)
     expect(firstBytes.length).toBeGreaterThan(1000)
 
-    // Nothing was archived, and the request has now been delivered. Drive it to a terminal
-    // state the way the product does — cancel — so the next click is a genuinely new
-    // attempt rather than a replay of this one. Waiting out the 10-minute ready window
-    // would test the clock, not the bug: the defect was that *any* terminal state left the
-    // intent bound to the finished record.
+    // Nothing was archived and the first request has been delivered. The defect this pins:
+    // a finished request once stayed bound to the track, so asking again replayed it and
+    // returned 201 with nothing to download.
     expect(requestIDs[0]).toBeTruthy()
-    // Cancel through the page so the request carries the guest session and its CSRF
-    // token; a bare request context has neither.
-    const rowCancel = page.locator('.pub-list button', { hasText: 'İptal' }).first()
-    if (await rowCancel.count()) {
-      await rowCancel.click()
-      await expect(rowCancel).toHaveCount(0, { timeout: 10_000 })
-    }
     await page.reload()
     const action2 = await openFirstResult(page, 'Night')
-    await action2.click()
-
-    // The old code replayed the first, now-expired record and returned 201 with nothing
-    // to download. A fresh request must reach ready and hand back real bytes again.
-    await expect(action2).toHaveText('Dosyayı al', { timeout: 45_000 })
-    const [second] = await Promise.all([page.waitForEvent('download', { timeout: 30_000 }), action2.click()])
+    const [second] = await Promise.all([page.waitForEvent('download', { timeout: 45_000 }), action2.click()])
     const secondBytes = await fs.readFile((await second.path())!)
     expect(secondBytes.length).toBe(firstBytes.length)
     expect(sha256(secondBytes)).toBe(sha256(firstBytes))

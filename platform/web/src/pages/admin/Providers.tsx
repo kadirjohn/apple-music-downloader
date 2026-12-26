@@ -1,17 +1,18 @@
 import { useEffect, useState } from 'react'
 import { ApiError } from '../../api/client'
 import { adminApi, type ProviderPolicy, type ProvidersResponse } from '../../api/endpoints'
+import { Button } from '../../components/Button'
 import {
   Empty,
   ErrorBanner,
   formatDuration,
-  Notice,
   relativeTime,
   Skeleton,
   Stat,
   stateLabel,
 } from '../../components/ui'
-import { IconGauge, IconRefresh } from '../../components/icons'
+import { IconRefresh } from '../../components/icons'
+import { notify } from '../../components/notify'
 
 /** A percentage 0–100, never NaN and never outside the bar. */
 function pct(part: number, whole: number): number {
@@ -22,7 +23,6 @@ function pct(part: number, whole: number): number {
 export function Providers() {
   const [data, setData] = useState<ProvidersResponse | null>(null)
   const [error, setError] = useState('')
-  const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
 
   const load = () =>
@@ -35,7 +35,7 @@ export function Providers() {
       .catch((e) => setError(e instanceof ApiError ? e.message : 'Sağlayıcılar yüklenemedi.'))
 
   useEffect(() => {
-    load()
+    void load()
     const t = window.setInterval(load, 10000)
     return () => window.clearInterval(t)
   }, [])
@@ -45,8 +45,8 @@ export function Providers() {
     setError('')
     try {
       await fn()
-      setNotice(msg)
-      load()
+      notify(msg)
+      void load()
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'İşlem başarısız oldu.')
     } finally {
@@ -61,15 +61,11 @@ export function Providers() {
     <div className="stack">
       <div className="page-title">
         <h1>Sağlayıcılar</h1>
-        <span className="sub">Kaynak hız limitleri, soğuma ve günlük bütçe</span>
         <span className="spacer" />
-        <button className="ghost icon" onClick={load} aria-label="Yenile" title="Yenile">
-          <IconRefresh size={16} />
-        </button>
+        <Button variant="glass" iconOnly icon={<IconRefresh />} onClick={() => void load()} aria-label="Yenile" title="Yenile" />
       </div>
 
       {error && <ErrorBanner message={error} onRetry={load} />}
-      {notice && <Notice message={notice} />}
 
       {data.providers.length === 0 && (
         <Empty title="Sağlayıcı yok" hint="Sınır motoru bu süreçte yapılandırılmamış." icon="info" />
@@ -85,7 +81,6 @@ export function Providers() {
           <div key={p.provider_id} className="card stack">
             <div className="row-between">
               <div className="row">
-                <IconGauge size={18} />
                 <h2>{p.provider_id}</h2>
                 <span className="badge info">{policy.mode === 'adaptive' ? 'Uyarlanabilir' : 'Sabit'}</span>
                 {paused ? (
@@ -100,20 +95,20 @@ export function Providers() {
                 )}
               </div>
               {paused ? (
-                <button
+                <Button
                   disabled={busy}
-                  onClick={() => act(() => adminApi.resumeProvider(p.provider_id), 'Sağlayıcı devam ettiriliyor.')}
+                  onClick={() => void act(() => adminApi.resumeProvider(p.provider_id), 'Sağlayıcı devam ediyor')}
                 >
                   Devam ettir
-                </button>
+                </Button>
               ) : (
-                <button
-                  className="danger"
+                <Button
+                  variant="danger"
                   disabled={busy}
-                  onClick={() => act(() => adminApi.pauseProvider(p.provider_id), 'Sağlayıcı duraklatıldı.')}
+                  onClick={() => void act(() => adminApi.pauseProvider(p.provider_id), 'Sağlayıcı duraklatıldı')}
                 >
                   Duraklat
-                </button>
+                </Button>
               )}
             </div>
 
@@ -146,15 +141,15 @@ export function Providers() {
                   : 'şimdi'}
               </span>
               {cooldownActive && <span>Soğuma bitişi: {relativeTime(p.cooldown_until)}</span>}
-              <span>Telemetri: {p.telemetry_coverage || 'bilinmiyor'}</span>
+              <span>Telemetri: {stateLabel(p.telemetry_coverage || 'unknown')}</span>
             </div>
 
             <PolicyEditor
               providerId={p.provider_id}
               policy={policy}
               onSaved={(msg) => {
-                setNotice(msg)
-                load()
+                notify(msg)
+                void load()
               }}
               onError={setError}
             />
@@ -302,7 +297,7 @@ function PolicyEditor({
         expected_version: policy.version ?? 0,
       })
       setOpen(false)
-      onSaved('Sağlayıcı limitleri güncellendi.')
+      onSaved('Sağlayıcı limitleri güncellendi')
     } catch (err) {
       onError(err instanceof ApiError ? err.message : 'Limitler kaydedilemedi.')
     } finally {
@@ -313,9 +308,9 @@ function PolicyEditor({
   if (!open) {
     return (
       <div className="row">
-        <button className="sm" onClick={() => setOpen(true)}>
+        <Button size="sm" onClick={() => setOpen(true)}>
           Limitleri düzenle
-        </button>
+        </Button>
         <span className="small faint">Sürüm {policy.version ?? 1}</span>
       </div>
     )
@@ -333,7 +328,6 @@ function PolicyEditor({
           <label htmlFor={`${providerId}-mode`}>Soğuma modu</label>
           <select
             id={`${providerId}-mode`}
-            className="compact"
             value={form.mode}
             onChange={(e) => set('mode', e.target.value)}
           >
@@ -429,12 +423,11 @@ function PolicyEditor({
       </div>
 
       <div className="row">
-        <button className="primary" onClick={save} disabled={busy || !dirty}>
-          {busy ? <span className="spinner" /> : null}
+        <Button variant="primary" onClick={() => void save()} busy={busy} disabled={busy || !dirty}>
           Kaydet
-        </button>
-        <button
-          className="ghost"
+        </Button>
+        <Button
+          variant="ghost"
           onClick={() => {
             setForm(toForm(policy))
             setOpen(false)
@@ -442,7 +435,7 @@ function PolicyEditor({
           disabled={busy}
         >
           Vazgeç
-        </button>
+        </Button>
         {!dirty && <span className="small faint">Değişiklik yok.</span>}
       </div>
     </div>

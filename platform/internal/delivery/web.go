@@ -331,7 +331,7 @@ func (s *GrantService) Prepare(ctx context.Context, token, sessionID string) (*S
 			File:  &partialFile{f: f, size: size, locID: domain.LocationID(locID)},
 			Asset: asset, GrantID: grantID, LeaseID: leaseID,
 		}
-		out.Filename = SafeFilename(asset, domain.RequestID(reqID))
+		out.Filename = attachmentName(ctx, tx, asset, domain.RequestID(reqID))
 		return nil
 	})
 	if err != nil {
@@ -385,7 +385,7 @@ func (s *GrantService) prepareRemote(ctx context.Context, tx *sql.Tx, grantID, l
 			return s.Objects.Open(ctx, key, byteRange)
 		},
 	}
-	(*out).Filename = SafeFilename(asset, domain.RequestID(reqID))
+	(*out).Filename = attachmentName(ctx, tx, asset, domain.RequestID(reqID))
 	return nil
 }
 

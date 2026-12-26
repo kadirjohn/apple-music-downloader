@@ -3,8 +3,9 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../auth/AuthContext'
 import { ApiError, setCsrfToken } from '../api/client'
 import { authApi, type InvitePreview } from '../api/endpoints'
+import { Button } from '../components/Button'
+import { Gate } from '../components/Gate'
 import { ErrorBanner, roleLabel, Skeleton } from '../components/ui'
-import { IconMusic } from '../components/icons'
 
 // Invites are the only way a non-owner account comes into existence, so this screen is
 // a first-class entry point: it is linked from the admin users page and reached by a
@@ -63,113 +64,99 @@ export function AcceptInvite() {
     }
   }
 
+  if (checking) {
+    return (
+      <Gate title="Davet açılıyor">
+        <div className="card">
+          <Skeleton lines={3} />
+        </div>
+      </Gate>
+    )
+  }
+
+  if (!preview) {
+    return (
+      <Gate title="Davet geçersiz">
+        <ErrorBanner message={previewError} />
+        <p className="aside">
+          Bağlantı bir kez kullanılır ve 72 saat geçerlidir. Yöneticiden yeni bir davet isteyin ya da{' '}
+          <Link to="/login">giriş yapın</Link>.
+        </p>
+      </Gate>
+    )
+  }
+
   return (
-    <div style={{ minHeight: '100%', display: 'grid', placeItems: 'center', padding: 'var(--s-5)' }}>
-      <div style={{ width: '100%', maxWidth: 420 }}>
-        <div className="row" style={{ justifyContent: 'center', marginBottom: 'var(--s-5)' }}>
-          <span className="brand" style={{ fontSize: 'var(--text-lg)' }}>
-            <span className="brand-mark" style={{ width: 32, height: 32 }}>
-              <IconMusic size={18} />
-            </span>
-            <span>AMDL Platform</span>
+    <Gate
+      title="Hesap oluştur"
+      lede={
+        <>
+          Davet size <strong>{roleLabel(preview.role)}</strong> yetkisi veriyor.
+        </>
+      }
+    >
+      {user && (
+        <div className="banner info" style={{ marginBottom: 'var(--s-3)' }}>
+          <span>
+            Şu anda <strong>{user.username}</strong> olarak giriş yapmış durumdasınız. Yeni hesap için önce çıkış yapın ya da
+            bağlantıyı gizli pencerede açın.
           </span>
         </div>
-
-        {checking && (
-          <div className="card">
-            <Skeleton lines={3} />
+      )}
+      <form className="card stack" onSubmit={(e) => void submit(e)}>
+        {error && <ErrorBanner message={error} />}
+        <div>
+          <label htmlFor="username">Kullanıcı adı</label>
+          <input
+            id="username"
+            autoComplete="username"
+            autoCapitalize="none"
+            spellCheck={false}
+            autoFocus
+            value={username}
+            onChange={(e) => setUsername(e.target.value)}
+            aria-invalid={Boolean(error)}
+          />
+        </div>
+        <div>
+          <label htmlFor="password">Parola</label>
+          <input
+            id="password"
+            type="password"
+            autoComplete="new-password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            aria-invalid={tooShort}
+            aria-describedby="pw-hint"
+          />
+          <div id="pw-hint" className={tooShort ? 'field-error' : 'xs faint'} style={{ marginTop: 'var(--s-1)' }}>
+            En az {MIN_PASSWORD} karakter.
           </div>
-        )}
-
-        {!checking && previewError && (
-          <div className="card stack">
-            <h1 style={{ fontSize: 'var(--text-lg)' }}>Davet geçersiz</h1>
-            <ErrorBanner message={previewError} />
-            <p className="muted small">
-              Bağlantı tek kullanımlıktır ve 72 saat sonra geçersiz olur. Yöneticinizden yeni bir
-              davet isteyin.
-            </p>
-            <Link to="/login" className="small">
-              Giriş ekranına dön
-            </Link>
-          </div>
-        )}
-
-        {!checking && preview && (
-          <>
-            {user && (
-              <div className="banner info" style={{ marginBottom: 'var(--s-3)' }}>
-                Zaten <strong>{user.username}</strong> olarak giriş yapmış durumdasınız. Yeni hesap
-                oluşturmak için önce çıkış yapın ya da bu sayfayı gizli pencerede açın.
-              </div>
-            )}
-            <form className="card stack" onSubmit={submit}>
-              <div>
-                <h1 style={{ fontSize: 'var(--text-lg)' }}>Hesap oluştur</h1>
-                <p className="muted small" style={{ marginTop: 'var(--s-1)' }}>
-                  Davet size <strong>{roleLabel(preview.role)}</strong> yetkisi veriyor. Kullanıcı
-                  adınızı ve parolanızı şimdi belirleyin.
-                </p>
-              </div>
-
-              {error && <ErrorBanner message={error} />}
-
-              <div>
-                <label htmlFor="username">Kullanıcı adı</label>
-                <input
-                  id="username"
-                  autoComplete="username"
-                  autoFocus
-                  value={username}
-                  onChange={(e) => setUsername(e.target.value)}
-                  aria-invalid={Boolean(error)}
-                />
-              </div>
-              <div>
-                <label htmlFor="password">Parola</label>
-                <input
-                  id="password"
-                  type="password"
-                  autoComplete="new-password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  aria-invalid={tooShort}
-                  aria-describedby="pw-hint"
-                />
-                <div id="pw-hint" className={tooShort ? 'small field-error' : 'small faint'}>
-                  En az {MIN_PASSWORD} karakter.
-                </div>
-              </div>
-              <div>
-                <label htmlFor="confirm">Parola (tekrar)</label>
-                <input
-                  id="confirm"
-                  type="password"
-                  autoComplete="new-password"
-                  value={confirm}
-                  onChange={(e) => setConfirm(e.target.value)}
-                  aria-invalid={mismatch}
-                  aria-describedby={mismatch ? 'confirm-hint' : undefined}
-                />
-                {mismatch && (
-                  <div id="confirm-hint" className="small field-error">
-                    Parolalar eşleşmiyor.
-                  </div>
-                )}
-              </div>
-
-              <button className="primary" disabled={!canSubmit} style={{ width: '100%' }}>
-                {busy ? <span className="spinner" /> : null}
-                {busy ? 'Hesap oluşturuluyor…' : 'Hesabı oluştur'}
-              </button>
-            </form>
-          </>
-        )}
-
-        <p className="small faint" style={{ textAlign: 'center', marginTop: 'var(--s-4)' }}>
-          Hesabınız zaten varsa <Link to="/login">giriş yapın</Link>.
-        </p>
-      </div>
-    </div>
+        </div>
+        <div>
+          <label htmlFor="confirm">Parola (tekrar)</label>
+          <input
+            id="confirm"
+            type="password"
+            autoComplete="new-password"
+            value={confirm}
+            onChange={(e) => setConfirm(e.target.value)}
+            aria-invalid={mismatch}
+            aria-describedby={mismatch ? 'confirm-hint' : undefined}
+          />
+          {mismatch && (
+            <div id="confirm-hint" className="field-error">
+              Parolalar eşleşmiyor.
+            </div>
+          )}
+        </div>
+        <Button variant="primary" size="lg" type="submit" busy={busy} disabled={!canSubmit}>
+          Hesabı oluştur
+        </Button>
+      </form>
+      <p className="aside">
+        Hesabınız varsa <Link to="/login">giriş yapın</Link>.
+      </p>
+    </Gate>
   )
 }

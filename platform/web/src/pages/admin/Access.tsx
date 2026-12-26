@@ -2,8 +2,13 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ApiError } from '../../api/client'
 import { adminApi } from '../../api/endpoints'
+import { refreshStatus } from '../../api/status'
+import { Button } from '../../components/Button'
 import { ErrorBanner, Skeleton } from '../../components/ui'
-import { IconAlert, IconCheck, IconExternal } from '../../components/icons'
+import { IconAlert, IconChevronRight, IconExternal, IconShare } from '../../components/icons'
+import { notify, warn } from '../../components/notify'
+import { Toggle } from '../../components/Toggle'
+import { copy } from '../../share'
 
 /**
  * Access — the one switch that decides who may download.
@@ -27,7 +32,6 @@ interface AccessSettings {
   local_only: boolean
 }
 
-const ADVANCED_DEFAULTS = { guest_max_active: 2, guest_daily_limit: 20, guest_ready_ttl_seconds: 600 }
 const ADVANCED_LIMITS = {
   guest_max_active: { min: 1, max: 10 },
   guest_daily_limit: { min: 1, max: 500 },
@@ -38,10 +42,8 @@ export function Access() {
   const [saved, setSaved] = useState<AccessSettings | null>(null)
   const [draft, setDraft] = useState<AccessSettings | null>(null)
   const [error, setError] = useState('')
-  const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
   const [showAdvanced, setShowAdvanced] = useState(false)
-  const [copied, setCopied] = useState<'ok' | 'failed' | null>(null)
 
   async function load() {
     try {
@@ -69,7 +71,6 @@ export function Access() {
 
   function patch(part: Partial<AccessSettings>) {
     setDraft((d) => (d ? { ...d, ...part } : d))
-    setNotice('')
   }
 
   async function save() {
@@ -83,7 +84,6 @@ export function Access() {
     }
     setBusy(true)
     setError('')
-    setNotice('')
     try {
       const next = await adminApi.putAccess({
         login_required: draft.login_required,
@@ -95,7 +95,8 @@ export function Access() {
       // Confirm only after the server reported the persisted version.
       setSaved({ ...saved, ...next })
       setDraft({ ...saved, ...next })
-      setNotice('Erişim ayarı kaydedildi.')
+      notify('Erişim ayarı kaydedildi')
+      refreshStatus()
     } catch (err) {
       if (err instanceof ApiError && err.status === 409) {
         // Nothing is lost: the draft stays, and the operator can reload the current value.
@@ -112,13 +113,8 @@ export function Access() {
 
   async function copyLink() {
     if (!draft) return
-    try {
-      await navigator.clipboard.writeText(draft.share_url)
-      setCopied('ok')
-      setTimeout(() => setCopied(null), 2000)
-    } catch {
-      setCopied('failed')
-    }
+    if (await copy(draft.share_url)) notify('Bağlantı kopyalandı')
+    else warn('Kopyalanamadı', { description: 'Bağlantıyı seçip elle kopyalayabilirsiniz.' })
   }
 
   if (error && !saved) return <ErrorBanner message={error} onRetry={() => void load()} />
@@ -131,40 +127,22 @@ export function Access() {
     <div className="stack">
       <div className="page-title">
         <h1>Erişim</h1>
-        <span className="sub">Kimler arayıp indirebilir?</span>
       </div>
 
       {error && <ErrorBanner message={error} onRetry={() => void load()} />}
-      {notice && (
-        <div className="banner ok" role="status">
-          <IconCheck size={16} />
-          <span>{notice}</span>
-        </div>
-      )}
-
       {/* 1. The primary decision. */}
       <div className="card stack">
-        <div className="row-between">
-          <div>
-            <h2>Giriş zorunlu</h2>
-            <p className="muted small" style={{ marginTop: 'var(--s-1)', maxWidth: '58ch' }}>
-              {draft.login_required
+        <div className="toggle-row">
+          <Toggle
+            label="Giriş zorunlu"
+            description={
+              draft.login_required
                 ? 'Yalnızca giriş yapanlar arayıp indirebilir.'
-                : 'Bağlantıyı açan herkes izinli parçaları hesap açmadan indirebilir.'}
-            </p>
-          </div>
-          <label className="switch">
-            <input
-              type="checkbox"
-              checked={draft.login_required}
-              onChange={(e) => patch({ login_required: e.target.checked })}
-              aria-label="Giriş zorunlu"
-            />
-            <span className="switch-track" aria-hidden="true">
-              <span className="switch-thumb" />
-            </span>
-            <span className="switch-label">{draft.login_required ? 'Açık' : 'Kapalı'}</span>
-          </label>
+                : 'Bağlantıyı açan herkes izinli parçaları hesap açmadan indirebilir.'
+            }
+            checked={draft.login_required}
+            onChange={(on) => patch({ login_required: on })}
+          />
         </div>
 
         {!draft.login_required && (
@@ -172,12 +150,10 @@ export function Access() {
             <span>
               {draft.eligible_track_count > 0
                 ? `${draft.eligible_track_count} parça misafirlere açık. Diğer parçalar görünmez.`
-                : 'Şu anda hiçbir parça misafirlere açık değil. Haklar ekranından en az bir parçaya izin verin.'}
+                : 'Şu anda hiçbir parça misafirlere açık değil. Haklar sayfasından en az bir parçaya izin verin.'}
             </span>
             {draft.eligible_track_count === 0 && (
-              <Link to="/admin/rights" className="small">
-                Haklar ekranına git
-              </Link>
+              <Link to="/admin/rights">Haklar sayfasına git</Link>
             )}
           </div>
         )}
@@ -196,23 +172,18 @@ export function Access() {
           />
           {/* Disabled while guest mode is off: a button that looks live and copies a link
               that leads to a sign-in wall is worse than no button. */}
-          <button className="sm" onClick={() => void copyLink()} disabled={!shareable}>
-            {copied === 'ok' ? 'Kopyalandı' : 'Bağlantıyı kopyala'}
-          </button>
+          <Button icon={<IconShare size={16} />} onClick={() => void copyLink()} disabled={!shareable}>
+            Bağlantıyı kopyala
+          </Button>
           {shareable ? (
-            <a className="button sm" href={draft.share_url} target="_blank" rel="noreferrer">
+            <a className="btn" href={draft.share_url} target="_blank" rel="noreferrer">
               <IconExternal size={14} />
               Misafir görünümünü aç
             </a>
           ) : (
-            <button className="sm" disabled>
-              Misafir görünümünü aç
-            </button>
+            <Button disabled>Misafir görünümünü aç</Button>
           )}
         </div>
-        {copied === 'failed' && (
-          <p className="small faint">Pano izni verilmedi; bağlantıyı seçip kopyalayabilirsiniz.</p>
-        )}
         {draft.local_only && (
           <div className="banner warn" role="status">
             <IconAlert size={16} />
@@ -237,14 +208,16 @@ export function Access() {
 
       {/* 4. Budgets, collapsed: tuning, not the decision. */}
       <div className="card stack">
-        <button
-          className="ghost"
+        <Button
+          variant="ghost"
+          size="sm"
+          className="disclosure"
+          icon={<IconChevronRight size={16} />}
           onClick={() => setShowAdvanced((v) => !v)}
           aria-expanded={showAdvanced}
-          style={{ justifySelf: 'start', padding: 0 }}
         >
-          {showAdvanced ? '▾' : '▸'} Gelişmiş
-        </button>
+          Gelişmiş
+        </Button>
         {showAdvanced && (
           <div className="field-grid">
             <label>
@@ -288,13 +261,13 @@ export function Access() {
       </div>
 
       <div className="row" style={{ gap: 'var(--s-2)' }}>
-        <button className="primary" onClick={() => void save()} disabled={!dirty || busy}>
-          {busy ? 'Kaydediliyor…' : 'Kaydet'}
-        </button>
+        <Button variant="primary" onClick={() => void save()} busy={busy} disabled={!dirty || busy}>
+          Kaydet
+        </Button>
         {dirty && (
-          <button className="sm" onClick={() => setDraft(saved)} disabled={busy}>
+          <Button variant="ghost" onClick={() => setDraft(saved)} disabled={busy}>
             Vazgeç
-          </button>
+          </Button>
         )}
         <span className="small faint">
           {dirty ? 'Kaydedilmemiş değişiklik var.' : `Sürüm ${saved.version}`}
@@ -313,5 +286,3 @@ function validate(d: AccessSettings): string {
   }
   return ''
 }
-
-export { ADVANCED_DEFAULTS }

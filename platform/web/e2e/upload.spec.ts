@@ -81,8 +81,8 @@ test('upload without a rights-approved track is refused with an explanation', as
     buffer: Buffer.from('this is plain text, not audio at all'.repeat(40)),
   })
   await page.getByRole('button', { name: 'Yükle' }).click()
-  await expect(page.getByRole('alert')).toBeVisible({ timeout: 30_000 })
-  await expect(page.getByRole('alert')).toContainText('WAV')
+  await expect(page.getByRole('main').getByRole('alert')).toBeVisible({ timeout: 30_000 })
+  await expect(page.getByRole('main').getByRole('alert')).toContainText('WAV')
 })
 
 // Guard against the spec's core promise: a file the operator uploaded must come back

@@ -22,7 +22,9 @@ type Emitter struct {
 // it commits. Events from a rolled-back transaction are simply dropped.
 type Pending []domain.Event
 
-// Record appends an event inside tx and returns it for later publication.
+// Record appends an event inside tx and returns it, with its ledger id, for later
+// publication. Publish what this returns and not the event passed in: a live stream skips
+// everything at or below its cursor, so an event without an id never reaches anyone.
 func (e *Emitter) Record(ctx context.Context, tx *sql.Tx, ev domain.Event) (domain.Event, error) {
 	if e == nil || e.Store == nil {
 		return ev, nil
@@ -30,9 +32,11 @@ func (e *Emitter) Record(ctx context.Context, tx *sql.Tx, ev domain.Event) (doma
 	if ev.CreatedAt.IsZero() {
 		ev.CreatedAt = e.Store.Now()
 	}
-	if err := e.Store.AppendTx(ctx, tx, ev); err != nil {
+	id, err := e.Store.AppendTx(ctx, tx, ev)
+	if err != nil {
 		return ev, err
 	}
+	ev.ID = id
 	return ev, nil
 }
 

@@ -101,7 +101,7 @@ test.describe('device archive', () => {
     const clean = await browser.newContext()
     try {
       const page = await openDevice(clean)
-      await expect(page.getByText('Bu tarayıcıda kayıtlı parça yok.')).toBeVisible()
+      await expect(page.getByText('Bu tarayıcıda kayıtlı parça yok')).toBeVisible()
       // The way forward is a link, not a dead end.
       await expect(page.getByRole('link', { name: 'Parça ara' })).toBeVisible()
     } finally {
@@ -131,7 +131,7 @@ test.describe('device archive', () => {
       // Wait for the row to disappear, which is the observable post-condition.
       await expect(page.locator('.pub-item', { hasText: 'Hayalet Parça' })).toHaveCount(0, { timeout: 10_000 })
       expect(started, 'a record with no bytes must not download').toBe(false)
-      await expect(page.getByText('Bu tarayıcıda kayıtlı parça yok.')).toBeVisible()
+      await expect(page.getByText('Bu tarayıcıda kayıtlı parça yok')).toBeVisible()
     } finally {
       await ctx.close()
     }
@@ -155,10 +155,16 @@ test.describe('device archive', () => {
 
       // Clearing asks first: a destructive button that fires on one click is a trap.
       await page.getByRole('button', { name: 'Arşivi temizle' }).click()
-      await expect(page.getByRole('button', { name: 'Onayla' })).toBeVisible()
-      await page.getByRole('button', { name: 'Onayla' }).click()
-      await expect(page.getByText('Bu tarayıcıda kayıtlı parça yok.')).toBeVisible()
-      await expect(page.getByText('Bu sitenin tarayıcı arşivi temizlendi.')).toBeVisible()
+      const ask = page.getByRole('alertdialog')
+      await expect(ask).toBeVisible()
+      // Backing out keeps everything.
+      await ask.getByRole('button', { name: 'Vazgeç' }).click()
+      await expect(ask).toHaveCount(0)
+      await expect(page.locator('.pub-item')).toHaveCount(1)
+      await page.getByRole('button', { name: 'Arşivi temizle' }).click()
+      await ask.getByRole('button', { name: 'Tümünü sil' }).click()
+      await expect(page.getByText('Bu tarayıcıda kayıtlı parça yok')).toBeVisible()
+      await expect(page.getByText('Bu tarayıcıdaki arşiv temizlendi')).toBeVisible()
     } finally {
       await ctx.close()
     }
@@ -176,7 +182,7 @@ test.describe('device archive', () => {
 
       // A different profile is a different device as far as the archive is concerned.
       const pageB = await openDevice(second)
-      await expect(pageB.getByText('Bu tarayıcıda kayıtlı parça yok.')).toBeVisible()
+      await expect(pageB.getByText('Bu tarayıcıda kayıtlı parça yok')).toBeVisible()
       await expect(pageB.locator('.pub-item', { hasText: 'Gizli Parça' })).toHaveCount(0)
     } finally {
       await first.close()
@@ -201,8 +207,8 @@ test.describe('device archive', () => {
 
       // Removing in B must reach A through the library's change notification.
       await b.getByRole('button', { name: 'Kaldır' }).first().click()
-      await expect(b.getByText('Bu tarayıcıda kayıtlı parça yok.')).toBeVisible()
-      await expect(a.getByText('Bu tarayıcıda kayıtlı parça yok.')).toBeVisible({ timeout: 10_000 })
+      await expect(b.getByText('Bu tarayıcıda kayıtlı parça yok')).toBeVisible()
+      await expect(a.getByText('Bu tarayıcıda kayıtlı parça yok')).toBeVisible({ timeout: 10_000 })
     } finally {
       await ctx.close()
     }
@@ -230,11 +236,10 @@ test.describe('device archive', () => {
       await page.getByRole('searchbox', { name: 'Parça ara' }).fill('Paper')
       await page.keyboard.press('Enter')
       await page.locator('.pub-result').first().click()
-      await page.locator('.pub-detail button.primary').click()
-
-      const collect = page.locator('.pub-item .actions button.solid')
-      await expect(collect).toBeVisible({ timeout: 45_000 })
-      const [download] = await Promise.all([page.waitForEvent('download', { timeout: 30_000 }), collect.click()])
+      const [download] = await Promise.all([
+        page.waitForEvent('download', { timeout: 45_000 }),
+        page.locator('.pub-detail button.primary').click(),
+      ])
 
       // The file arrived, byte for byte, despite storage being unavailable.
       const fs = await import('node:fs/promises')
@@ -242,10 +247,10 @@ test.describe('device archive', () => {
       expect(bytes.length).toBeGreaterThan(1000)
 
       // And the UI says the copy was not kept, rather than claiming it was.
-      await expect(page.locator('.pub-error')).toContainText(/yer kalmadı|indirildi/i, { timeout: 10_000 })
+      await expect(page.getByText(/yer kalmadı; dosya yalnızca indirildi/)).toBeVisible({ timeout: 10_000 })
 
       await page.goto('/public/device')
-      await expect(page.getByText('Bu tarayıcıda kayıtlı parça yok.')).toBeVisible()
+      await expect(page.getByText('Bu tarayıcıda kayıtlı parça yok')).toBeVisible()
     } finally {
       await ctx.close()
     }

@@ -45,6 +45,41 @@ func TestAcquisitionPublishesToSubscribers(t *testing.T) {
 	}
 }
 
+// The live stream skips anything not newer than what it already sent, by ledger id. An event
+// published without its id is therefore dropped, and the page only catches up on reconnect.
+func TestPublishedEventsCarryTheirLedgerID(t *testing.T) {
+	t.Parallel()
+	env := testenv.New(t, testenv.Options{Preset: domain.PresetDownloadOnly})
+	track := env.AddTrack("Numbered", "Artist", "song:numbered", "")
+	user := env.CreateUser("numbered", "user")
+	audience := "user:" + user.UserID
+
+	_, ch, cancel := env.Hub.Subscribe(audience)
+	defer cancel()
+	if _, err := env.Admit(user, track, "prf_wav_pcm", domain.PrefWebDownload, ""); err != nil {
+		t.Fatal(err)
+	}
+	env.RunAcquisitionOnce()
+
+	stored, err := env.EventStore.Since(context.Background(), audience, 0, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(stored) < 2 {
+		t.Fatalf("expected the creation and its progress in the ledger, got %d", len(stored))
+	}
+	for _, want := range stored {
+		select {
+		case got := <-ch:
+			if got.ID != want.ID || got.EventType != want.EventType {
+				t.Fatalf("live event %d %s, ledger has %d %s", got.ID, got.EventType, want.ID, want.EventType)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatalf("ledger event %d %s never reached the live stream", want.ID, want.EventType)
+		}
+	}
+}
+
 // A user's stream must never carry another user's events.
 func TestEventAudienceIsScoped(t *testing.T) {
 	t.Parallel()

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { ApiError } from '../../api/client'
 import { adminApi, type AdminDelivery } from '../../api/endpoints'
-import { Empty, ErrorBanner, Skeleton, StateBadge } from '../../components/ui'
+import { Empty, ErrorBanner, Skeleton, StateBadge, modeLabel, stateLabel } from '../../components/ui'
 
 export function Deliveries() {
   const [items, setItems] = useState<AdminDelivery[] | null>(null)
@@ -20,12 +20,12 @@ export function Deliveries() {
 
   if (error) return <ErrorBanner message={error} />
   if (!items) return <Skeleton lines={4} />
-  if (items.length === 0) return <Empty title="Teslimat kaydı yok." />
-
   return (
     <div className="stack">
       <h1>Teslimatlar</h1>
-      {uncertain > 0 && <div className="banner warn">{uncertain} belirsiz dış işlem mutabakat bekliyor.</div>}
+      {uncertain > 0 && <div className="banner warn">{uncertain} işlemin sonucu henüz kesinleşmedi.</div>}
+      {items.length === 0 && <Empty title="Teslimat kaydı yok" hint="Gönderilen ve indirilen dosyalar burada görünür." />}
+      {items.length > 0 && (
       <div className="card">
         <div className="table-wrap"><table className="responsive">
           <thead>
@@ -41,17 +41,18 @@ export function Deliveries() {
             {items.map((d) => (
               <tr key={d.delivery_id}>
                 <td className="mono small">{d.delivery_id}</td>
-                <td className="small">{d.kind}</td>
-                <td>
+                <td data-label="Tür" className="small">{modeLabel(d.kind)}</td>
+                <td data-label="Durum">
                   <StateBadge state={d.state} />
                 </td>
-                <td className="mono small">{d.attempt_count}</td>
-                <td className="small muted">{d.last_error_code || '—'}</td>
+                <td data-label="Deneme" className="mono small">{d.attempt_count}</td>
+                <td data-label="Hata" className="small muted">{d.last_error_code ? stateLabel(d.last_error_code) : '—'}</td>
               </tr>
             ))}
           </tbody>
         </table></div>
       </div>
+      )}
     </div>
   )
 }

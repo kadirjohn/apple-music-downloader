@@ -3,6 +3,7 @@ package api
 import (
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/kadirjohn/amdl-platform/internal/auth"
@@ -111,6 +112,7 @@ func (s *Server) Handler() http.Handler {
 	// a group so the contract test can see each documented path literally.
 	mux.HandleFunc("POST /api/platform/v1/guest/session", s.handleGuestSession)
 	mux.HandleFunc("POST /api/platform/v1/guest/search", s.withGuest(true, s.handleGuestSearch))
+	mux.HandleFunc("GET /api/platform/v1/guest/tracks/{track_id}", s.withGuest(false, s.handleGuestTrack))
 	mux.HandleFunc("POST /api/platform/v1/guest/requests", s.withGuest(true, s.handleGuestCreateRequest))
 	mux.HandleFunc("GET /api/platform/v1/guest/requests", s.withGuest(false, s.handleGuestListRequests))
 	mux.HandleFunc("GET /api/platform/v1/guest/requests/{request_id}", s.withGuest(false, s.handleGuestGetRequest))
@@ -181,12 +183,24 @@ func (s *Server) spaHandler() http.Handler {
 			http.NotFound(w, r)
 			return
 		}
-		// Missing static file -> index.html so client routing works.
-		if r.URL.Path != "/" {
-			if _, err := http.Dir(s.WebDir).Open(r.URL.Path); err != nil {
-				r.URL.Path = "/"
+		// A built file's name changes with its content, so a browser may keep it for good.
+		// Everything else names those files and must be asked for again after an update.
+		cache := "no-cache"
+		if f, err := http.Dir(s.WebDir).Open(r.URL.Path); err == nil {
+			f.Close()
+			if strings.HasPrefix(r.URL.Path, "/assets/") {
+				cache = "public, max-age=31536000, immutable"
 			}
+		} else if strings.HasPrefix(r.URL.Path, "/assets/") {
+			// A tab open since before an update. A page in place of its script would only
+			// hide what happened.
+			http.NotFound(w, r)
+			return
+		} else {
+			// Missing static file -> index.html so client routing works.
+			r.URL.Path = "/"
 		}
+		w.Header().Set("Cache-Control", cache)
 		fs.ServeHTTP(w, r)
 	})
 }

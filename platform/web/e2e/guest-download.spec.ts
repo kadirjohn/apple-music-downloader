@@ -58,16 +58,11 @@ test.describe('guest download', () => {
     await page.keyboard.press('Enter')
     await page.locator('.pub-result').first().click()
 
-    // The primary action starts an acquisition; the queue appears while it runs.
-    await page.locator('.pub-detail button.primary').click()
-
-    // Wait for the server to finish preparing, without inflating a timeout: the ready
-    // row carries the byte count the detail pane lacks.
-    const collect = page.locator('.pub-item .actions button.solid')
-    await expect(collect).toBeVisible({ timeout: 45_000 })
-
-    // The first download must reach the browser's download machinery with real bytes.
-    const [download] = await Promise.all([page.waitForEvent('download', { timeout: 30_000 }), collect.click()])
+    // One press: the page asks, waits, and hands the file over by itself when it is ready.
+    const [download] = await Promise.all([
+      page.waitForEvent('download', { timeout: 45_000 }),
+      page.locator('.pub-detail button.primary').click(),
+    ])
     const path = await download.path()
     expect(path).toBeTruthy()
     const fs = await import('node:fs/promises')
@@ -125,19 +120,42 @@ test.describe('guest download', () => {
     await page.keyboard.press('Enter')
     await page.locator('.pub-result').first().click()
 
-    const keep = page.getByRole('checkbox', { name: /Bu tarayıcıda da sakla/ })
-    await keep.uncheck()
+    const keep = page.getByRole('switch', { name: /Bu tarayıcıda da sakla/ })
+    await keep.click()
+    await expect(keep).not.toBeChecked()
 
-    await page.locator('.pub-detail button.primary').click()
-    const collect = page.locator('.pub-item .actions button.solid')
-    await expect(collect).toBeVisible({ timeout: 45_000 })
-    const [download] = await Promise.all([page.waitForEvent('download', { timeout: 30_000 }), collect.click()])
+    const [download] = await Promise.all([
+      page.waitForEvent('download', { timeout: 45_000 }),
+      page.locator('.pub-detail button.primary').click(),
+    ])
     expect(await download.path()).toBeTruthy()
 
     // The device archive must not claim a copy it never wrote.
     await page.goto('/public/device')
     const rowsForThisTrack = page.locator('.pub-item', { hasText: 'Quiet Harbour' })
     await expect(rowsForThisTrack).toHaveCount(0)
+  })
+
+  test('a second tab does not start a download it never asked for', async ({ page, request }) => {
+    await setAccess(request, false)
+    await page.goto('/public')
+    // Asked for by another tab of the same visitor: the request is in this session's list.
+    const other = await page.context().newPage()
+    await other.goto('/public')
+    let started = false
+    other.on('download', () => {
+      started = true
+    })
+
+    await page.getByRole('searchbox', { name: 'Parça ara' }).fill('Quiet')
+    await page.keyboard.press('Enter')
+    await page.locator('.pub-result').first().click()
+    await Promise.all([page.waitForEvent('download', { timeout: 45_000 }), page.locator('.pub-detail button.primary').click()])
+    // The other tab looks again when it is reloaded, and must still leave the file alone.
+    await other.reload()
+    await expect(other.getByRole('heading', { name: 'Parçanı bul.' })).toBeVisible()
+    await other.waitForLoadState('networkidle')
+    expect(started).toBe(false)
   })
 
   test('storage being refused still yields a downloadable file', async ({ page, request }) => {
@@ -164,11 +182,10 @@ test.describe('guest download', () => {
     await page.getByRole('searchbox', { name: 'Parça ara' }).fill('Paper')
     await page.keyboard.press('Enter')
     await page.locator('.pub-result').first().click()
-    await page.locator('.pub-detail button.primary').click()
-
-    const collect = page.locator('.pub-item .actions button.solid')
-    await expect(collect).toBeVisible({ timeout: 45_000 })
-    const [download] = await Promise.all([page.waitForEvent('download', { timeout: 30_000 }), collect.click()])
+    const [download] = await Promise.all([
+      page.waitForEvent('download', { timeout: 45_000 }),
+      page.locator('.pub-detail button.primary').click(),
+    ])
     const fs = await import('node:fs/promises')
     const bytes = await fs.readFile((await download.path())!)
     expect(bytes.length).toBeGreaterThan(1000)

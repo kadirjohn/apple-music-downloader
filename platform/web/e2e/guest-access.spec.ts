@@ -48,16 +48,7 @@ async function setAccess(request: APIRequestContext, loginRequired: boolean) {
   expect(res.ok(), `set access: ${await res.text()}`).toBeTruthy()
 }
 
-/**
- * Flip a switch the way a person does: by clicking the visible track, not the
- * zero-size input behind it. The input stays assertable by role and name, so
- * the accessible wiring is still covered — only the pointer target differs.
- */
-async function flip(page: Page, name: string) {
-  // The input is present and labelled; its visible affordance is the track.
-  await expect(page.getByRole('checkbox', { name })).toBeAttached()
-  await page.locator('label.switch', { has: page.getByRole('checkbox', { name }) }).click()
-}
+const flip = (page: Page, name: string) => page.getByRole('switch', { name }).click()
 
 test.describe('public access', () => {
   // Every test states the policy it needs before it acts, so ordering never
@@ -91,7 +82,7 @@ test.describe('public access', () => {
     await expect(page.getByRole('heading', { name: 'Paylaşılacak bağlantı' })).toBeVisible()
     await expect(page.getByRole('heading', { name: 'Misafir dosyaları' })).toBeVisible()
 
-    const toggle = page.getByRole('checkbox', { name: 'Giriş zorunlu' })
+    const toggle = page.getByRole('switch', { name: 'Giriş zorunlu' })
     await expect(toggle).toBeChecked()
 
     const save = page.getByRole('button', { name: 'Kaydet' })
@@ -104,7 +95,7 @@ test.describe('public access', () => {
     await expect(page.getByText(/parça misafirlere açık|hiçbir parça/)).toBeVisible()
 
     await save.click()
-    await expect(page.getByText('Erişim ayarı kaydedildi.')).toBeVisible()
+    await expect(page.getByText('Erişim ayarı kaydedildi')).toBeVisible()
 
     // The effect is real: an anonymous visitor now gets a session.
     //
@@ -144,7 +135,7 @@ test.describe('public access', () => {
     await page.getByRole('button', { name: 'Kaydet' }).click()
     await expect(page.getByText(/başka bir yerde değiştirildi/i)).toBeVisible()
     // The draft is preserved, not silently discarded.
-    await expect(page.getByRole('checkbox', { name: 'Giriş zorunlu' })).not.toBeChecked()
+    await expect(page.getByRole('switch', { name: 'Giriş zorunlu' })).not.toBeChecked()
   })
 
   test('the public page is usable without an account and never shows member chrome', async ({ page, request }) => {
@@ -168,5 +159,45 @@ test.describe('public access', () => {
     await page.getByRole('searchbox', { name: 'Parça ara' }).fill('https://music.apple.com/us/album/x/123456')
     await page.keyboard.press('Enter')
     await expect(page.getByText('Tek bir Apple Music parça bağlantısı yapıştırın.')).toBeVisible()
+  })
+
+  test('a shared track link opens that one song without an account', async ({ page, request, browser }) => {
+    await setAccess(request, false)
+    await page.goto('/public')
+    await page.getByRole('searchbox', { name: 'Parça ara' }).fill('Gece')
+    await page.keyboard.press('Enter')
+    const row = page.locator('.pub-result').first()
+    const title = await row.locator('.title').innerText()
+    await row.click()
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
+    await page.getByRole('button', { name: 'Paylaş' }).click()
+    await expect(page.getByText('Bağlantı kopyalandı')).toBeVisible()
+    const url = await page.evaluate(() => navigator.clipboard.readText())
+    expect(new URL(url).pathname).toMatch(/^\/public\/t\/trk_/)
+
+    // Someone else, with no session at all.
+    const friend = await browser.newContext()
+    try {
+      const their = await friend.newPage()
+      await their.goto(url)
+      await expect(their.getByRole('heading', { level: 1, name: title })).toBeVisible()
+      await expect(their.getByRole('button', { name: 'İndir' })).toBeEnabled()
+
+      // With guest access closed again, the same link asks for an account and remembers the song.
+      await setAccess(request, true)
+      await their.reload()
+      await expect(their.getByText('Misafir erişimi kapatıldı')).toBeVisible()
+      await expect(their.getByRole('main').getByRole('link', { name: 'Giriş yap' })).toHaveAttribute('href', /next=%2Ftracks%2Ftrk_/)
+    } finally {
+      await friend.close()
+      await setAccess(request, false)
+    }
+  })
+
+  test('a link to an unknown track says so instead of failing silently', async ({ page, request }) => {
+    await setAccess(request, false)
+    await page.goto('/public/t/trk_does_not_exist')
+    await expect(page.getByText('Bu parça paylaşıma açık değil')).toBeVisible()
+    await expect(page.getByRole('link', { name: 'Başka parça ara' })).toBeVisible()
   })
 })

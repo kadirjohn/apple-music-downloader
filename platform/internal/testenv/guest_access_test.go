@@ -303,6 +303,46 @@ func TestIneligibleTracksAreInvisible(t *testing.T) {
 	}
 }
 
+// A08b — a shared link opens one guest-visible track, and says the same thing about a track
+// that is private, removed or invented.
+func TestSharedTrackLinkMatchesSearchVisibility(t *testing.T) {
+	t.Parallel()
+	g := NewGuest(t, domain.PresetDownloadOnly)
+	visible := g.AddTrack("Shared Song", "Artist", "song:8101", "")
+	g.GrantGuestRights(t, visible)
+	hidden := g.AddTrack("Private Song", "Artist", "song:8102", "")
+	const base = "/api/platform/v1/guest/tracks/"
+
+	closed := &GuestClient{t: t, env: g}
+	if rec := closed.Get(base + string(visible)); rec.Code != http.StatusForbidden {
+		t.Fatalf("shared link while guest access is closed: got %d, want 403", rec.Code)
+	}
+
+	g.EnableGuest(t, 20, 2)
+	client := g.NewGuestClient(t)
+	rec := client.Get(base + string(visible))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("shared link: got %d, want 200: %s", rec.Code, rec.Body)
+	}
+	var got struct {
+		TrackID  string `json:"track_id"`
+		Title    string `json:"title"`
+		Revision string `json:"revision"`
+	}
+	decodeBody(t, rec, &got)
+	if got.TrackID != string(visible) || got.Title != "Shared Song" || got.Revision == "" {
+		t.Fatalf("unexpected track: %+v", got)
+	}
+
+	private, invented := client.Get(base+string(hidden)), client.Get(base+"trk_doesnotexist")
+	if private.Code != http.StatusNotFound || invented.Code != http.StatusNotFound {
+		t.Fatalf("private %d, invented %d; want 404 for both", private.Code, invented.Code)
+	}
+	if !strings.Contains(private.Body.String(), "not_available") || !strings.Contains(invented.Body.String(), "not_available") {
+		t.Fatalf("a private track must answer like an unknown one: %s / %s", private.Body, invented.Body)
+	}
+}
+
 // A09 — a grant minted before a rights change cannot fetch bytes afterwards.
 func TestGrantDiesWithRevokedRights(t *testing.T) {
 	t.Parallel()

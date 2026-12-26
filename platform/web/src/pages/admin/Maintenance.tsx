@@ -1,13 +1,16 @@
 import { useEffect, useState } from 'react'
 import { ApiError } from '../../api/client'
 import { adminApi, type MaintenanceState } from '../../api/endpoints'
-import { ErrorBanner, Skeleton } from '../../components/ui'
+import { refreshStatus } from '../../api/status'
+import { Button } from '../../components/Button'
+import { notify } from '../../components/notify'
+import { ErrorBanner, RadioCards, Skeleton } from '../../components/ui'
 
 const MODES = [
-  { key: 'normal', label: 'Normal', desc: 'Tüm işlemler açık.' },
-  { key: 'ingest_paused', label: 'Ingest duraklatıldı', desc: 'Yeni edinme bekler; hazır dosyalar teslim edilir.' },
-  { key: 'read_only', label: 'Salt okunur', desc: 'Yeni talep kapalı; mevcut hazır teslim açık.' },
-  { key: 'full_maintenance', label: 'Tam bakım', desc: 'Talep ve teslimat durur; durum ve admin erişimi açık.' },
+  { value: 'normal', title: 'Normal', hint: 'Tüm işlemler açık.' },
+  { value: 'ingest_paused', title: 'Yeni hazırlama durduruldu', hint: 'Yeni dosyalar bekler; hazır dosyalar teslim edilir.' },
+  { value: 'read_only', title: 'Salt okunur', hint: 'Yeni talep alınmaz; hazır dosyalar teslim edilir.' },
+  { value: 'full_maintenance', title: 'Tam bakım', hint: 'Talep ve teslimat durur; yalnızca yönetim açık kalır.' },
 ]
 
 export function Maintenance() {
@@ -15,7 +18,6 @@ export function Maintenance() {
   const [mode, setMode] = useState('normal')
   const [reason, setReason] = useState('')
   const [error, setError] = useState('')
-  const [notice, setNotice] = useState('')
 
   useEffect(() => {
     adminApi
@@ -41,7 +43,8 @@ export function Maintenance() {
         expected_version: state.version,
       })
       setState(next)
-      setNotice('Bakım modu güncellendi.')
+      notify('Bakım modu güncellendi')
+      refreshStatus()
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Kaydedilemedi.')
     }
@@ -54,36 +57,15 @@ export function Maintenance() {
     <div className="stack">
       <h1>Bakım</h1>
       {error && <ErrorBanner message={error} />}
-      {notice && <div className="banner info">{notice}</div>}
-      <div className="radio-cards" role="radiogroup" aria-label="Bakım modu">
-        {MODES.map((m) => (
-          <div
-            key={m.key}
-            className={`radio-card ${mode === m.key ? 'selected' : ''}`}
-            role="radio"
-            aria-checked={mode === m.key}
-            tabIndex={0}
-            onClick={() => setMode(m.key)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === ' ') {
-                e.preventDefault()
-                setMode(m.key)
-              }
-            }}
-          >
-            <div className="title">{m.label}</div>
-            <div className="small muted">{m.desc}</div>
-          </div>
-        ))}
-      </div>
+      <RadioCards label="Bakım modu" options={MODES} value={mode} onChange={setMode} />
       <div>
-        <label htmlFor="reason">Genel görünen gerekçe</label>
-        <input id="reason" value={reason} onChange={(e) => setReason(e.target.value)} style={{ width: '100%' }} placeholder={state.reason_public || 'Örneğin: planlı bakım'} />
+        <label htmlFor="reason">Ziyaretçilere gösterilecek açıklama</label>
+        <input id="reason" value={reason} onChange={(e) => setReason(e.target.value)} placeholder={state.reason_public || 'Örneğin: planlı bakım'} />
       </div>
       <div className="row">
-        <button className="primary" onClick={save}>
+        <Button variant="primary" onClick={() => void save()}>
           Kaydet
-        </button>
+        </Button>
         <span className="small muted">Sürüm {state.version} · ayarlayan: {state.set_by || '—'}</span>
       </div>
     </div>

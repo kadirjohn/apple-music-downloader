@@ -91,7 +91,8 @@ type Outcome struct {
 	Request    domain.Request
 	Job        *domain.AcquisitionJob
 	Policy     PolicySnapshot
-	Idempotent bool // true when an existing request was returned for the same key
+	Idempotent bool         // true when an existing request was returned for the same key
+	created    domain.Event // the recorded request_created event, published after commit
 }
 
 // bodyHash canonicalises the semantic request so an idempotency key reused with a
@@ -157,7 +158,7 @@ func (s *Service) Create(ctx context.Context, in AdmissionRequest) (Outcome, err
 			// The event row was committed with the request; publish it now so live
 			// subscribers see the admission without waiting for the next transition.
 			if s.Events != nil && out.Request.ID != "" {
-				s.Events.PublishAll(events.Pending{events.RequestEvent("request_created", out.Request, "")})
+				s.Events.PublishAll(events.Pending{out.created})
 			}
 			if s.Wake != nil {
 				s.Wake()
@@ -298,7 +299,7 @@ func (s *Service) admitTx(ctx context.Context, tx *sql.Tx, in AdmissionRequest, 
 			}
 		}
 		*out = Outcome{Request: req, Policy: policySnap}
-		return s.finishAdmission(ctx, tx, in, hash, req)
+		return s.finishAdmission(ctx, tx, in, hash, out)
 	}
 
 	// 7. Join an in-flight job if one exists for this asset.
@@ -312,7 +313,7 @@ func (s *Service) admitTx(ctx context.Context, tx *sql.Tx, in AdmissionRequest, 
 			return err
 		}
 		*out = Outcome{Request: req, Job: &existingJob, Policy: policySnap}
-		return s.finishAdmission(ctx, tx, in, hash, req)
+		return s.finishAdmission(ctx, tx, in, hash, out)
 	}
 	if !errors.Is(jerr, db.ErrNotFound) {
 		return jerr
@@ -355,7 +356,7 @@ func (s *Service) admitTx(ctx context.Context, tx *sql.Tx, in AdmissionRequest, 
 			return err
 		}
 		*out = Outcome{Request: req, Job: &createdJob, Policy: policySnap}
-		return s.finishAdmission(ctx, tx, in, hash, req)
+		return s.finishAdmission(ctx, tx, in, hash, out)
 	}
 	req.ResolutionKind, req.State = domain.ResolutionNewAcquisition, domain.RequestQueued
 	if err := db.InsertRequest(ctx, tx, req); err != nil {
@@ -365,31 +366,33 @@ func (s *Service) admitTx(ctx context.Context, tx *sql.Tx, in AdmissionRequest, 
 		return err
 	}
 	*out = Outcome{Request: req, Job: &createdJob, Policy: policySnap}
-	return s.finishAdmission(ctx, tx, in, hash, req)
+	return s.finishAdmission(ctx, tx, in, hash, out)
 }
 
 // recordIdempotency stores the key for the request admitted in this transaction.
 // recordAdmissionEvent writes the request_created event in the admission transaction.
-func (s *Service) recordAdmissionEvent(ctx context.Context, tx *sql.Tx, req domain.Request) error {
+func (s *Service) recordAdmissionEvent(ctx context.Context, tx *sql.Tx, out *Outcome) error {
 	if s.Events == nil {
 		return nil
 	}
-	_, err := s.Events.Record(ctx, tx, events.RequestEvent("request_created", req,
+	req := out.Request
+	ev, err := s.Events.Record(ctx, tx, events.RequestEvent("request_created", req,
 		`{"request_id":"`+string(req.ID)+`","state":"`+string(req.State)+`","resolution_kind":"`+
 			string(req.ResolutionKind)+`"}`))
+	out.created = ev
 	return err
 }
 
 // finishAdmission records the request_created event and, when the caller supplied an
 // idempotency key, stores it — all in the same transaction as the request row.
-func (s *Service) finishAdmission(ctx context.Context, tx *sql.Tx, in AdmissionRequest, hash string, req domain.Request) error {
-	if err := s.recordAdmissionEvent(ctx, tx, req); err != nil {
+func (s *Service) finishAdmission(ctx context.Context, tx *sql.Tx, in AdmissionRequest, hash string, out *Outcome) error {
+	if err := s.recordAdmissionEvent(ctx, tx, out); err != nil {
 		return err
 	}
 	if in.IdempotencyKey == "" {
 		return nil
 	}
-	return db.StoreIdempotency(ctx, tx, in.UserID, keyHash(in.IdempotencyKey), hash, req.ID, s.now().Add(24*time.Hour))
+	return db.StoreIdempotency(ctx, tx, in.UserID, keyHash(in.IdempotencyKey), hash, out.Request.ID, s.now().Add(24*time.Hour))
 }
 
 func (s *Service) maintenance(ctx context.Context) (MaintenanceView, error) {

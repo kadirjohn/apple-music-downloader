@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/kadirjohn/amdl-platform/internal/db"
+	"github.com/kadirjohn/amdl-platform/internal/delivery"
 	"github.com/kadirjohn/amdl-platform/internal/domain"
 	"github.com/kadirjohn/amdl-platform/internal/guest"
 	"github.com/kadirjohn/amdl-platform/internal/queue"
@@ -88,11 +89,19 @@ func (p *GuestPublisher) Publish(ctx context.Context, tx *sql.Tx, claim *queue.C
 	}
 	readyUntil := p.now().Add(ttl)
 
+	// The visitor asked for this song by name, so the file carries that name. A track row
+	// that cannot be read only costs the readable name, never the delivery.
+	var title, artist string
+	if err := tx.QueryRowContext(ctx, `SELECT title, artist FROM tracks WHERE id = ?`, asset.TrackID).
+		Scan(&title, &artist); err != nil {
+		title, artist = "", ""
+	}
+
 	for _, t := range targets {
 		if err := p.copyInto(t.key, staged); err != nil {
 			return err
 		}
-		name := guestFileName(asset, t.id)
+		name := delivery.TrackFilename(artist, title, asset.Container, guestFallbackName(t.id))
 		if err := p.Guests.MarkReady(ctx, t.id, guest.ReadyFile{
 			StorageKey: t.key, Bytes: staged.Bytes, SHA256: staged.SHA256,
 			FileName: name, MIME: staged.MIME,
@@ -143,27 +152,14 @@ func (p *GuestPublisher) copyInto(rel string, staged workers.StagedFile) error {
 	return nil
 }
 
-// guestFileName is the attachment name a visitor sees: readable, but derived from the
-// request id so it cannot disclose a member's data or a filesystem layout.
-func guestFileName(asset domain.Asset, requestID string) string {
-	ext := ".bin"
-	switch asset.Container {
-	case "wav":
-		ext = ".wav"
-	case "flac":
-		ext = ".flac"
-	case "m4a", "mp4":
-		ext = ".m4a"
-	case "mp3":
-		ext = ".mp3"
-	case "ogg":
-		ext = ".ogg"
-	}
+// guestFallbackName names a file whose track has no readable title. It is derived from the
+// request id, so it cannot disclose a member's data or a filesystem layout.
+func guestFallbackName(requestID string) string {
 	short := strings.TrimPrefix(requestID, "gst_")
 	if len(short) > 10 {
 		short = short[:10]
 	}
-	return "amdl-" + short + ext
+	return "amdl-" + short
 }
 
 // safeRel refuses a storage key that would escape the guest root.

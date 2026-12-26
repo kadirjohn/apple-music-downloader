@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kadirjohn/amdl-platform/internal/db"
 	"github.com/kadirjohn/amdl-platform/internal/domain"
 	"github.com/kadirjohn/amdl-platform/internal/guest"
 )
@@ -243,6 +244,34 @@ func (s *Server) handleGuestSearch(w http.ResponseWriter, r *http.Request) {
 		"query": q, "query_kind": kind, "results": results,
 		"count": len(results), "message": message,
 	})
+}
+
+// handleGuestTrack returns one track by id, for a shared link that names a single song.
+//
+// It shares the search budget and the search's visibility rule, and an id that does not
+// exist answers exactly like one that is not open to guests: a shared link must not become
+// a way to probe a private catalogue.
+func (s *Server) handleGuestTrack(w http.ResponseWriter, r *http.Request) {
+	id := strings.TrimSpace(r.PathValue("track_id"))
+	if id == "" || len(id) > 128 {
+		writeError(w, r, http.StatusNotFound, "not_available", guestMessage("not_available"))
+		return
+	}
+	ok, err := s.Guests.Allow(r.Context(), guest.ScopeNetworkSearch, clientKey(r), 10*time.Minute, 200)
+	if err != nil || !ok {
+		writeError(w, r, http.StatusTooManyRequests, "rate_limited", guestMessage("rate_limited"))
+		return
+	}
+	cand, err := s.GuestMain.TrackCandidate(r.Context(), domain.TrackID(id))
+	if err != nil && !errors.Is(err, db.ErrNotFound) {
+		s.writeGuestError(w, r, err)
+		return
+	}
+	if err != nil || !cand.Eligible {
+		writeError(w, r, http.StatusNotFound, "not_available", guestMessage("not_available"))
+		return
+	}
+	writeJSON(w, r, http.StatusOK, guest.ToPublic(cand))
 }
 
 // handleGuestCreateRequest admits one request for one track.

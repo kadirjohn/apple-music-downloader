@@ -1,224 +1,231 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { ApiError, type RequestSnapshot, type SearchResult } from '../api/client'
 import { catalogApi, requestsApi } from '../api/endpoints'
-import type { RequestSnapshot, SearchResult } from '../api/client'
-import { ApiError } from '../api/client'
-import {
-  Art,
-  clockDuration,
-  tagLabel,
-  Empty,
-  ErrorBanner,
-  formatDuration,
-  StateBadge,
-  TrackListSkeleton,
-} from '../components/ui'
-import { IconChevronRight, IconDownload, IconSearch } from '../components/icons'
+import { useRequestsChanged } from '../api/live'
+import { Button } from '../components/Button'
+import { Cover, Equalizer } from '../components/Cover'
+import { IconSearch } from '../components/icons'
+import { Empty, ErrorBanner, StateBadge, TrackListSkeleton, clockDuration, formatDuration, tagLabel } from '../components/ui'
+import type { Wanted } from '../downloads/backends'
+import { QuickDownload, levelOf } from '../downloads/DownloadButton'
+import { useDownloads } from '../downloads/DownloadsProvider'
 
 const SUGGESTIONS = ['Gece', 'İstanbul', '#demo', 'Night']
+const ACTIVE = 'queued,waiting,processing,ready,delivering'
+
+/** The file to fetch for a track: the first quality that can reach a browser, ready ones first. */
+export function webChoice(track: SearchResult, profileId?: string): Wanted | null {
+  const usable = track.available_profiles.filter(
+    (p) =>
+      (p.availability === 'ready' || p.availability === 'needs_acquisition') &&
+      // The server lists ways to deliver only for a file it already has. Before that the
+      // answer is unknown, not "none", and asking is how it is found out.
+      (p.delivery_modes.length === 0 || p.delivery_modes.some((m) => m !== 'telegram_native')) &&
+      (!profileId || p.profile_id === profileId),
+  )
+  const profile = usable.find((p) => p.availability === 'ready') ?? usable[0]
+  if (!profile) return null
+  return {
+    trackId: track.track_id,
+    profileId: profile.profile_id,
+    title: track.title,
+    artist: track.artist,
+    album: track.album,
+    format: profile.actual_container?.toUpperCase(),
+  }
+}
 
 export function Search() {
   const [params, setParams] = useSearchParams()
   const navigate = useNavigate()
-  const initial = params.get('q') ?? ''
-  const [query, setQuery] = useState(initial)
+  const q = params.get('q')?.trim() ?? ''
+  const [query, setQuery] = useState(q)
   const [results, setResults] = useState<SearchResult[] | null>(null)
-  const [loading, setLoading] = useState(false)
+  const [searching, setSearching] = useState(false)
   const [error, setError] = useState('')
-  const [recent, setRecent] = useState<RequestSnapshot[]>([])
   const inputRef = useRef<HTMLInputElement>(null)
 
+  // A keyboard that opens by itself covers half a phone, so only a mouse gets the focus.
   useEffect(() => {
-    inputRef.current?.focus()
-  }, [])
-
-  // The landing page doubles as "continue where you left off": the most recent active
-  // requests with live position and ETA, so the home screen is useful before searching.
-  useEffect(() => {
-    requestsApi
-      .list('queued,waiting,processing,ready,delivering')
-      .then((r) => setRecent(r.requests.slice(0, 4)))
-      .catch(() => setRecent([]))
+    if (matchMedia('(pointer: fine)').matches) inputRef.current?.focus()
   }, [])
 
   useEffect(() => {
-    const q = params.get('q') ?? ''
-    if (!q.trim()) {
+    setQuery(q)
+    setError('')
+    if (!q) {
       setResults(null)
       return
     }
-    let cancelled = false
-    setLoading(true)
-    setError('')
+    let left = false
+    setSearching(true)
     catalogApi
       .search(q)
       .then((res) => {
-        if (!cancelled) setResults(res.results)
+        if (!left) setResults(res.results)
       })
-      .catch((err) => {
-        if (!cancelled) setError(err instanceof ApiError ? err.message : 'Arama başarısız oldu.')
+      .catch((err: unknown) => {
+        if (!left) setError(err instanceof ApiError ? err.message : 'Arama başarısız oldu.')
       })
       .finally(() => {
-        if (!cancelled) setLoading(false)
+        if (!left) setSearching(false)
       })
     return () => {
-      cancelled = true
+      left = true
+      setSearching(false)
     }
-  }, [params])
+  }, [q])
 
-  function submit(e: React.FormEvent) {
+  async function submit(e: FormEvent) {
     e.preventDefault()
-    const trimmed = query.trim()
-    if (!trimmed) return
-    if (/^(https?:\/\/|trk_)/.test(trimmed)) {
-      catalogApi
-        .resolve(trimmed)
-        .then((res) => {
-          if (res.track_id) navigate(`/tracks/${res.track_id}`)
-          else setError(res.message ?? 'Bu bağlantı yönetilen bir kayda eşlenmemiş.')
-        })
-        .catch(() => setError('Bağlantı çözümlenemedi.'))
+    const text = query.trim()
+    if (!text) return
+    if (!/^(https?:\/\/|trk_)/.test(text)) {
+      setParams({ q: text })
       return
     }
-    setParams({ q: trimmed })
+    setSearching(true)
+    setError('')
+    try {
+      const res = await catalogApi.resolve(text)
+      if (res.track_id) navigate(`/tracks/${res.track_id}`)
+      else setError(res.message ?? 'Bu bağlantı katalogdaki bir parçayla eşleşmiyor.')
+    } catch {
+      setError('Bağlantı çözümlenemedi.')
+    } finally {
+      setSearching(false)
+    }
   }
-
-  const hasQuery = Boolean(params.get('q'))
 
   return (
     <div className="stack">
-      <div className="page-title">
-        <h1>Ara</h1>
-        <span className="sub">Katalogdaki kayıtlı parçalar arasında arayın</span>
-      </div>
+      <h1>Ara</h1>
 
-      <form onSubmit={submit} role="search">
-        <div className="search-bar">
-          <div className="search-field">
-            <span className="icon-left">
-              <IconSearch size={18} />
-            </span>
-            <input
-              ref={inputRef}
-              type="search"
-              placeholder="Parça, sanatçı, Apple Music bağlantısı, ISRC veya #etiket"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              aria-label="Arama"
-              autoComplete="off"
-            />
-          </div>
-          <button className="primary" disabled={!query.trim() || loading}>
-            {loading ? <span className="spinner" /> : 'Ara'}
-          </button>
-        </div>
+      <form className="search-bar" role="search" onSubmit={(e) => void submit(e)}>
+        <span className="glyph">{searching ? <Equalizer /> : <IconSearch size={20} />}</span>
+        <input
+          ref={inputRef}
+          type="search"
+          enterKeyHint="search"
+          placeholder="Parça, sanatçı, bağlantı, ISRC ya da #etiket"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          aria-label="Arama"
+          autoComplete="off"
+          autoCapitalize="none"
+          spellCheck={false}
+        />
+        <Button variant="primary" size="lg" type="submit" disabled={!query.trim() || searching}>
+          Ara
+        </Button>
       </form>
 
       {error && <ErrorBanner message={error} />}
 
-      {!hasQuery && !loading && (
-        <div className="stack">
-          <div>
-            <div className="section-title">Örnek aramalar</div>
-            <div className="row">
-              {SUGGESTIONS.map((s) => (
-                <button
-                  key={s}
-                  className="sm"
-                  onClick={() => {
-                    setQuery(s)
-                    setParams({ q: s })
-                  }}
-                >
-                  {s}
-                </button>
-              ))}
-            </div>
+      {!q && (
+        <>
+          <div className="chips" role="group" aria-label="Öneriler">
+            {SUGGESTIONS.map((s) => (
+              <Button key={s} size="sm" onClick={() => setParams({ q: s })}>
+                {s}
+              </Button>
+            ))}
           </div>
-
-          {recent.length > 0 && (
-            <div className="card">
-              <div className="card-header">
-                <h2>Devam eden talepler</h2>
-                <Link to="/requests" className="small">
-                  Tümünü gör
-                </Link>
-              </div>
-              <div className="list">
-                {recent.map((r) => (
-                  <Link key={r.request_id} to={`/requests`} className="track-row">
-                    <Art text={r.title ?? '?'} />
-                    <div className="meta">
-                      <div className="title">{r.title ?? r.track_id}</div>
-                      <div className="who">{r.artist}</div>
-                    </div>
-                    {typeof r.queue_position === 'number' && r.queue_position > 0 && (
-                      <span className="small muted row-sub">
-                        Sıra {r.queue_position}
-                        {r.eta ? ` · ~${formatDuration(r.eta.high_seconds)}` : ''}
-                      </span>
-                    )}
-                    <StateBadge state={r.state} />
-                    <IconChevronRight size={16} className="icon-end" />
-                  </Link>
-                ))}
-              </div>
-            </div>
-          )}
-        </div>
+          <InProgress />
+        </>
       )}
 
-      {loading && <TrackListSkeleton rows={5} />}
+      {q && searching && !results && <TrackListSkeleton rows={5} />}
 
-      {!loading && results && results.length === 0 && (
-        <Empty
-          title="Sonuç bulunamadı"
-          hint="Farklı bir terim deneyin ya da doğrudan bir Apple Music bağlantısı yapıştırın."
-        />
+      {q && results && results.length === 0 && !searching && !error && (
+        <Empty title="Sonuç bulunamadı" hint="Farklı bir ad deneyin ya da parçanın Apple Music bağlantısını yapıştırın." />
       )}
 
-      {!loading && results && results.length > 0 && (
-        <div className="card card-tight">
-          <div className="card-header" style={{ padding: '0 var(--s-2)' }}>
-            <h2>
-              {results.length} sonuç
-              {params.get('q') ? <span className="card-sub"> · “{params.get('q')}”</span> : null}
-            </h2>
+      {q && results && results.length > 0 && (
+        <section aria-busy={searching}>
+          <p className="section-title">
+            “{q}” için {results.length} sonuç
+          </p>
+          <div className="arrive">
+            {results.map((r) => (
+              <Result key={r.track_id} track={r} />
+            ))}
           </div>
-          <div className="list">
-            {results.map((r) => {
-              const ready = r.available_profiles.some((p) => p.availability === 'ready')
-              const availability = !r.source_mapped
-                ? 'needs_review'
-                : ready
-                  ? 'ready'
-                  : 'needs_acquisition'
-              return (
-                <Link key={r.track_id} to={`/tracks/${r.track_id}`} className="track-row">
-                  <Art text={r.title} />
-                  <div className="meta">
-                    <div className="title">{r.title}</div>
-                    <div className="who">
-                      {r.artist}
-                      {r.album ? ` · ${r.album}` : ''}
-                      {r.duration_ms ? ` · ${clockDuration(r.duration_ms)}` : ''}
-                    </div>
-                  </div>
-                  <StateBadge state={availability} />
-                  {r.tags.length > 0 && (
-                    <span className="tags small faint">{r.tags.map(tagLabel).join(' ')}</span>
-                  )}
-                  <IconDownload size={16} className="icon-end" />
-                </Link>
-              )
-            })}
-          </div>
-        </div>
-      )}
-
-      {hasQuery && results && results.length > 0 && (
-        <p className="small faint">Parçaya dokunarak kalite ve teslimat seçeneklerini görün.</p>
+        </section>
       )}
     </div>
+  )
+}
+
+function Result({ track }: { track: SearchResult }) {
+  const downloads = useDownloads()
+  const wanted = webChoice(track)
+  const state = !track.source_mapped
+    ? 'needs_review'
+    : track.available_profiles.some((p) => p.availability === 'ready')
+      ? 'ready'
+      : 'needs_acquisition'
+  return (
+    <div className="track-item">
+      <Link to={`/tracks/${track.track_id}`} className="track-row">
+        <Cover title={track.title} level={levelOf(downloads.forTrack(track.track_id), downloads.asking.has(track.track_id))} />
+        <div className="meta">
+          <div className="title">{track.title}</div>
+          <div className="who">
+            {track.artist}
+            {track.album ? ` · ${track.album}` : ''}
+          </div>
+        </div>
+        <div className="tail">
+          {track.tags.length > 0 && <span className="tags faint">{track.tags.slice(0, 3).map(tagLabel).join(' ')}</span>}
+          {track.duration_ms ? <span>{clockDuration(track.duration_ms)}</span> : null}
+          <StateBadge state={state} />
+        </div>
+      </Link>
+      {wanted && <QuickDownload wanted={wanted} />}
+    </div>
+  )
+}
+
+/** "Where was I?": requests still in hand, on the page a member opens first. */
+function InProgress() {
+  const [recent, setRecent] = useState<RequestSnapshot[]>([])
+  const load = () =>
+    requestsApi
+      .list(ACTIVE)
+      .then((r) => setRecent(r.requests.slice(0, 4)))
+      .catch(() => undefined)
+  useEffect(() => void load(), [])
+  useRequestsChanged(() => void load())
+  if (recent.length === 0) return null
+  return (
+    <section>
+      <div className="row-between">
+        <h2>Devam eden talepler</h2>
+        <Link to="/requests" className="small">
+          Tümünü gör
+        </Link>
+      </div>
+      <div className="arrive" style={{ marginTop: 'var(--s-3)' }}>
+        {recent.map((r) => (
+          <Link key={r.request_id} to="/requests" className="track-row">
+            <Cover title={r.title ?? '?'} />
+            <div className="meta">
+              <div className="title">{r.title ?? r.track_id}</div>
+              <div className="who">{r.artist}</div>
+            </div>
+            <div className="tail">
+              {r.queue_position ? (
+                <span>
+                  Sırada {r.queue_position}.{r.eta ? ` · yaklaşık ${formatDuration(r.eta.high_seconds)}` : ''}
+                </span>
+              ) : null}
+              <StateBadge state={r.state} />
+            </div>
+          </Link>
+        ))}
+      </div>
+    </section>
   )
 }

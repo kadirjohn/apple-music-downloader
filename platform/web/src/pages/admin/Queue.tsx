@@ -1,24 +1,24 @@
 import { useCallback, useEffect, useState } from 'react'
 import { ApiError } from '../../api/client'
 import { adminApi, type AdminJob } from '../../api/endpoints'
+import { Button } from '../../components/Button'
+import { Cover } from '../../components/Cover'
 import {
-  Art,
   Empty,
   ErrorBanner,
-  Notice,
   relativeTime,
   Skeleton,
   StateBadge,
   stateLabel,
 } from '../../components/ui'
 import { IconRefresh } from '../../components/icons'
+import { notify } from '../../components/notify'
 
 const TERMINAL = ['ready', 'failed', 'cancelled']
 
 export function Queue() {
   const [jobs, setJobs] = useState<AdminJob[] | null>(null)
   const [error, setError] = useState('')
-  const [notice, setNotice] = useState('')
   const [busyId, setBusyId] = useState('')
   const [filter, setFilter] = useState('')
 
@@ -40,7 +40,7 @@ export function Queue() {
     setError('')
     try {
       await fn()
-      setNotice(message)
+      notify(message)
       load()
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'İşlem başarısız oldu.')
@@ -70,7 +70,7 @@ export function Queue() {
           value={filter}
           onChange={(e) => setFilter(e.target.value)}
           aria-label="Durum filtresi"
-          style={{ width: 'auto' }}
+          className="compact"
         >
           <option value="">Tümü</option>
           <option value="queued">Sırada</option>
@@ -80,13 +80,10 @@ export function Queue() {
           <option value="retry_wait">Yeniden deneme</option>
           <option value="failed">Başarısız</option>
         </select>
-        <button className="ghost icon" onClick={load} aria-label="Yenile" title="Yenile">
-          <IconRefresh size={16} />
-        </button>
+        <Button variant="glass" iconOnly icon={<IconRefresh />} onClick={load} aria-label="Yenile" title="Yenile" />
       </div>
 
       {error && <ErrorBanner message={error} onRetry={load} />}
-      {notice && <Notice message={notice} />}
 
       {jobs.length === 0 && (
         <Empty
@@ -104,11 +101,11 @@ export function Queue() {
                 <tr>
                   <th>Parça</th>
                   <th>Durum</th>
-                  <th>Sponsor</th>
+                  <th>İsteyen</th>
                   <th>Bekleyen</th>
                   <th>Deneme</th>
                   <th>Son hata</th>
-                  <th>Sıradaki</th>
+                  <th>Sonraki deneme</th>
                   <th />
                 </tr>
               </thead>
@@ -119,8 +116,8 @@ export function Queue() {
                   return (
                     <tr key={j.job_id}>
                       <td data-label="Parça">
-                        <div className="row" style={{ gap: 'var(--s-2)' }}>
-                          <Art text={j.title || '?'} />
+                        <div className="row" style={{ flexWrap: 'nowrap' }}>
+                          <Cover title={j.title || '?'} />
                           <div style={{ minWidth: 0 }}>
                             <div className="truncate" style={{ fontWeight: 600 }}>
                               {j.title || '—'}
@@ -132,7 +129,7 @@ export function Queue() {
                       <td data-label="Durum">
                         <StateBadge state={j.state} />
                       </td>
-                      <td data-label="Sponsor" className="small">
+                      <td data-label="İsteyen" className="small">
                         {j.sponsor || '—'}
                       </td>
                       <td data-label="Bekleyen" className="mono">
@@ -144,47 +141,39 @@ export function Queue() {
                       <td data-label="Son hata" className="small muted">
                         {j.last_error_code ? stateLabel(j.last_error_code) : '—'}
                       </td>
-                      <td data-label="Sıradaki" className="small faint">
+                      <td data-label="Sonraki deneme" className="small faint">
                         {relativeTime(j.next_attempt_at)}
                       </td>
                       <td data-label="">
                         <div className="row" style={{ gap: 'var(--s-2)' }}>
                           {j.state === 'paused' ? (
-                            <button
-                              className="sm"
-                              disabled={busy}
-                              onClick={() => act(j.job_id, () => adminApi.resumeJob(j.job_id), 'İş devam ettirildi.')}
+                            <Button size="sm" disabled={busy}
+                              onClick={() => act(j.job_id, () => adminApi.resumeJob(j.job_id), 'İş devam ediyor')}
                             >
                               Devam
-                            </button>
+                            </Button>
                           ) : (
                             !done && (
-                              <button
-                                className="sm"
-                                disabled={busy}
-                                onClick={() => act(j.job_id, () => adminApi.pauseJob(j.job_id), 'İş duraklatıldı.')}
+                              <Button size="sm" disabled={busy}
+                                onClick={() => act(j.job_id, () => adminApi.pauseJob(j.job_id), 'İş duraklatıldı')}
                               >
                                 Duraklat
-                              </button>
+                              </Button>
                             )
                           )}
                           {['failed', 'retry_wait', 'waiting_rate_limit', 'queued', 'paused'].includes(j.state) && (
-                            <button
-                              className="sm"
-                              disabled={busy}
-                              onClick={() => act(j.job_id, () => adminApi.retryJob(j.job_id), 'İş yeniden kuyruğa alındı.')}
+                            <Button size="sm" disabled={busy}
+                              onClick={() => act(j.job_id, () => adminApi.retryJob(j.job_id), 'İş yeniden kuyruğa alındı')}
                             >
                               Yeniden dene
-                            </button>
+                            </Button>
                           )}
                           {!done && (
-                            <button
-                              className="danger sm"
-                              disabled={busy}
-                              onClick={() => act(j.job_id, () => adminApi.cancelJob(j.job_id), 'İş iptal edildi.')}
+                            <Button size="sm" variant="danger" disabled={busy}
+                              onClick={() => act(j.job_id, () => adminApi.cancelJob(j.job_id), 'İş iptal edildi')}
                             >
                               İptal
-                            </button>
+                            </Button>
                           )}
                         </div>
                       </td>

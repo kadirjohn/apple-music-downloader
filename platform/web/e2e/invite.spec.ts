@@ -36,7 +36,7 @@ test('an invite link creates a working account without a session', async ({ page
 
   // Signing up starts a session and lands in the catalogue.
   await expect(ip.getByRole('heading', { name: 'Ara' })).toBeVisible()
-  await expect(ip.getByText(name)).toBeVisible()
+  await expect(ip.getByRole('link', { name: `Hesap: ${name}` })).toBeVisible()
   await invitee.close()
 
   // The token is single use: reopening it must not offer another signup.

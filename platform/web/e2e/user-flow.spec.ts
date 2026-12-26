@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises'
 import { expect, test } from '@playwright/test'
 
 const USER = process.env.E2E_USER ?? 'owner'
@@ -22,15 +23,23 @@ test('user can log in, search, request and download a prepared file', async ({ p
   await firstResult.click()
 
   await expect(page.getByRole('heading', { name: 'Kalite' })).toBeVisible()
-  await page.getByRole('button', { name: 'Talebi oluştur' }).click()
-  await expect(page.getByText('Talep oluşturuldu')).toBeVisible()
+  // One press: the worker prepares the file and it comes down by itself.
+  const [download] = await Promise.all([
+    page.waitForEvent('download', { timeout: 45_000 }),
+    page.getByRole('main').getByRole('button', { name: 'İndir', exact: true }).click(),
+  ])
+  const bytes = await readFile((await download.path())!)
+  expect(bytes.length).toBeGreaterThan(1000)
 
-  await page.getByRole('button', { name: 'Taleplerime git' }).click()
-  // The worker prepares the file; the newest row becomes ready and exposes a download
-  // button. Scoping to the first row keeps the assertion about *this* request.
-  const firstRow = page.locator('.list-item').first()
-  await expect(firstRow.getByText('Hazır', { exact: true })).toBeVisible({ timeout: 30_000 })
-  await expect(firstRow.getByRole('button', { name: 'İndir' })).toBeVisible()
+  // A member keeps a copy in this browser too, and it plays without asking the server.
+  await page.getByRole('link', { name: 'Bu cihazda' }).click()
+  const kept = page.locator('.main .pub-item').first()
+  await expect(kept).toBeVisible()
+  await page.waitForLoadState('networkidle')
+  await page.route('**/api/**', (route) => route.abort())
+  await kept.getByRole('button', { name: /: çal$/ }).click()
+  await expect(page.locator('.player')).toBeVisible()
+  await expect(page.getByText(/çalınamadı/)).toHaveCount(0)
 })
 
 test('admin dashboard shows real metrics', async ({ page }) => {

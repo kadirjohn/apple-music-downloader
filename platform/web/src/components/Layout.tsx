@@ -1,135 +1,91 @@
-import { useEffect, useState } from 'react'
-import { NavLink, Outlet, useNavigate } from 'react-router-dom'
+import { useEffect, useMemo } from 'react'
+import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom'
+import { useStatus } from '../api/status'
 import { useAuth } from '../auth/AuthContext'
-import { statusApi } from '../api/endpoints'
-import type { StatusResponse } from '../api/client'
-import {
-  IconAlbum,
-  IconDownload,
-  IconLogout,
-  IconMoon,
-  IconMusic,
-  IconSearch,
-  IconSliders,
-  IconSun,
-  IconTelegram,
-  IconUsers,
-} from './icons'
+import { memberBackend } from '../downloads/backends'
+import { DownloadsProvider } from '../downloads/DownloadsProvider'
+import { PlayerProvider } from '../player/player'
+import { Button } from './Button'
+import { GlassNav, type NavItem } from './GlassNav'
+import { IconAlert, IconDevice, IconDownload, IconLogout, IconSearch, IconSliders, IconTelegram } from './icons'
+import { PHONE, Shell, ThemeButton, useMedia } from './Shell'
 
-type Theme = 'dark' | 'light'
+const TITLES: [prefix: string, title: string][] = [
+  ['/requests', 'Taleplerim'],
+  ['/device', 'Bu cihazda'],
+  ['/telegram', 'Telegram'],
+  ['/admin', 'Yönetim'],
+  ['/account', 'Hesap'],
+]
 
-function initialTheme(): Theme {
-  const saved = localStorage.getItem('amdl-theme')
-  if (saved === 'dark' || saved === 'light') return saved
-  // Dark is the product default; only an explicit light preference overrides it.
-  return window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'
-}
-
-/** Theme state, applied to <html data-theme> so every token switches at once. */
-function useTheme() {
-  const [theme, setTheme] = useState<Theme>(initialTheme)
-  useEffect(() => {
-    document.documentElement.setAttribute('data-theme', theme)
-    localStorage.setItem('amdl-theme', theme)
-  }, [theme])
-  return { theme, toggle: () => setTheme((t) => (t === 'dark' ? 'light' : 'dark')) }
-}
-
+/** The shell for members. On a phone the sections move from the bar to the thumb. */
 export function Layout() {
   const { user, logout } = useAuth()
-  const nav = useNavigate()
-  const [status, setStatus] = useState<StatusResponse | null>(null)
-  const { theme, toggle } = useTheme()
+  const navigate = useNavigate()
+  const { pathname } = useLocation()
+  const status = useStatus()
+  const phone = useMedia(PHONE)
+  const icon = phone ? 21 : 17
+  const isAdmin = Boolean(user?.is_admin)
 
   useEffect(() => {
-    statusApi.status().then(setStatus).catch(() => setStatus(null))
-  }, [])
+    document.title = `${TITLES.find(([p]) => pathname.startsWith(p))?.[1] ?? 'Ara'} · AMDL`
+  }, [pathname])
 
-  const impaired = status && status.status !== 'normal'
+  const items = useMemo<NavItem[]>(
+    () => [
+      { to: '/', label: 'Ara', icon: <IconSearch size={icon} />, end: true },
+      { to: '/requests', label: 'Taleplerim', icon: <IconDownload size={icon} /> },
+      { to: '/device', label: phone ? 'Cihazda' : 'Bu cihazda', icon: <IconDevice size={icon} /> },
+      { to: '/telegram', label: 'Telegram', icon: <IconTelegram size={icon} /> },
+      ...(isAdmin ? [{ to: '/admin', label: 'Yönetim', icon: <IconSliders size={icon} /> }] : []),
+    ],
+    [icon, isAdmin, phone],
+  )
+
+  // Without an account this frame shows only for the moment before the redirect.
+  if (!user) return <Outlet />
 
   return (
-    <div className="app">
-      <a className="skip-link" href="#main">
-        İçeriğe geç
-      </a>
-      <header className="header">
-        <NavLink to="/" className="brand" aria-label="AMDL Platform, ana sayfa">
-          <span className="brand-mark">
-            <IconMusic size={16} />
-          </span>
-          <span>AMDL</span>
-        </NavLink>
-        <nav className="nav" aria-label="Ana gezinme">
-          <NavLink to="/" end>
-            <IconSearch size={16} />
-            Ara
-          </NavLink>
-          <NavLink to="/requests">
-            <IconDownload size={16} />
-            Taleplerim
-          </NavLink>
-          <NavLink to="/telegram">
-            <IconTelegram size={16} />
-            Telegram
-          </NavLink>
-          {user?.is_admin && (
-            <NavLink to="/admin">
-              <IconSliders size={16} />
-              Yönetim
-            </NavLink>
-          )}
-        </nav>
-        <span className="spacer" />
-        <div className="row" style={{ gap: 'var(--s-2)' }}>
-          <button
-            className="ghost icon"
-            onClick={toggle}
-            aria-label={theme === 'dark' ? 'Açık temaya geç' : 'Koyu temaya geç'}
-            title={theme === 'dark' ? 'Açık tema' : 'Koyu tema'}
-          >
-            {theme === 'dark' ? <IconSun size={18} /> : <IconMoon size={18} />}
-          </button>
-          {user && (
-            <NavLink to="/account" className="row" style={{ gap: 'var(--s-2)', color: 'var(--text)' }}>
-              <span className="badge">
-                <IconUsers size={13} />
-                {user.username}
+    <DownloadsProvider backend={memberBackend}>
+      <PlayerProvider>
+        <Shell
+          home="/"
+          bar={
+            <>
+              {!phone && <GlassNav items={items} label="Ana gezinme" />}
+              <ThemeButton />
+              <Button variant="glass" size="lg" iconOnly asChild aria-label={`Hesap: ${user.username}`} title={user.username}>
+                <Link to="/account">{user.username.slice(0, 1).toLocaleUpperCase('tr')}</Link>
+              </Button>
+              <Button
+                variant="glass"
+                size="lg"
+                iconOnly
+                icon={<IconLogout />}
+                aria-label="Çıkış yap"
+                title="Çıkış yap"
+                onClick={() => void logout().then(() => navigate('/login'))}
+              />
+            </>
+          }
+          tabbar={phone ? <GlassNav items={items} label="Ana gezinme" className="tabbar" /> : undefined}
+        >
+          {status && status.status !== 'normal' && (
+            <div className={`banner ${status.status === 'maintenance' ? 'err' : 'warn'}`} role="status" style={{ marginBottom: 'var(--s-4)' }}>
+              <IconAlert size={18} />
+              <span>
+                {status.status === 'maintenance' ? 'Bakım modu: yeni talepler alınmıyor.' : 'Kısıtlı hizmet: bazı işlemler gecikebilir.'}
+                {status.reason ? ` ${status.reason}` : ''}
               </span>
-            </NavLink>
+            </div>
           )}
-          {user && (
-            <button
-              className="ghost icon"
-              aria-label="Çıkış yap"
-              title="Çıkış"
-              onClick={async () => {
-                await logout()
-                nav('/login')
-              }}
-            >
-              <IconLogout size={18} />
-            </button>
-          )}
-        </div>
-      </header>
-      <main className="main" id="main" tabIndex={-1}>
-        {impaired && (
-          <div
-            className={`banner ${status?.status === 'maintenance' ? 'err' : 'warn'}`}
-            role="status"
-            style={{ marginBottom: 'var(--s-4)' }}
-          >
-            <IconAlbum size={18} />
-            <span>
-              {status?.status === 'maintenance'
-                ? 'Bakım modu — yeni talepler alınmıyor.'
-                : 'Kısıtlı hizmet — bazı işlemler gecikebilir.'}
-              {status?.reason ? ` ${status.reason}` : ''}
-            </span>
+          {/* The admin's own frame stays while its pages change, so it is one page here. */}
+          <div className="page" key={pathname.startsWith('/admin') ? '/admin' : pathname}>
+            <Outlet />
           </div>
-        )}
-        <Outlet />
-      </main>
-    </div>
+        </Shell>
+      </PlayerProvider>
+    </DownloadsProvider>
   )
 }

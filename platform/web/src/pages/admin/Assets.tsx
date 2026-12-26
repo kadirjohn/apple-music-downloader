@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react'
 import { ApiError } from '../../api/client'
 import { adminApi, type AdminAsset } from '../../api/endpoints'
-import { Empty, ErrorBanner, Skeleton } from '../../components/ui'
+import { Button } from '../../components/Button'
+import { notify } from '../../components/notify'
+import { Empty, ErrorBanner, Skeleton, StateBadge, formatBytes, stateLabel } from '../../components/ui'
 
 // Assets is the answer to "which file do we actually have, in which mode, and can we get
 // it back". A Telegram copy alone does not make a web fallback possible, so the page
@@ -9,7 +11,6 @@ import { Empty, ErrorBanner, Skeleton } from '../../components/ui'
 export function Assets() {
   const [assets, setAssets] = useState<AdminAsset[] | null>(null)
   const [error, setError] = useState('')
-  const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState('')
 
   async function load() {
@@ -28,17 +29,16 @@ export function Assets() {
   async function act(id: string, action: 'health' | 'reconcile' | 'restore') {
     setBusy(id + action)
     setError('')
-    setNotice('')
     try {
       if (action === 'health') {
         const r = await adminApi.checkAssetHealth(id)
-        setNotice(`${r.checked} konum kontrol edildi.`)
+        notify(`${r.checked} konum kontrol edildi`)
       } else if (action === 'reconcile') {
         const r = await adminApi.reconcileAsset(id)
-        setNotice(`Durum ${r.state} / ${r.recoverability} olarak güncellendi.`)
+        notify('Kayıt konumlarla eşitlendi', { description: `Durum: ${stateLabel(r.state)}` })
       } else {
         await adminApi.restoreAsset(id)
-        setNotice('Yeniden hazırlama işi kuyruğa alındı.')
+        notify('Yeniden hazırlama kuyruğa alındı')
       }
       await load()
     } catch (e) {
@@ -55,9 +55,8 @@ export function Assets() {
     <div className="stack">
       <h1>Varlıklar</h1>
       {error && <ErrorBanner message={error} />}
-      {notice && <div className="banner info">{notice}</div>}
       {assets && assets.length === 0 && (
-        <Empty title="Varlık yok." hint="Bir dosya yükleyin veya bir talep oluşturun." />
+        <Empty title="Varlık yok" hint="Bir dosya yükleyin veya bir talep oluşturun." />
       )}
       {assets && assets.length > 0 && (
         <div className="card">
@@ -67,7 +66,7 @@ export function Assets() {
                 <th>Parça</th>
                 <th>Biçim</th>
                 <th>Durum</th>
-                <th>Geri getirilebilir</th>
+                <th>Geri getirme</th>
                 <th />
               </tr>
             </thead>
@@ -78,35 +77,36 @@ export function Assets() {
                     <strong>{a.title || '—'}</strong>
                     <div className="muted small">{a.artist}</div>
                   </td>
-                  <td className="small">
-                    {a.container || '—'}
-                    {a.bytes ? <div className="muted">{formatBytes(a.bytes)}</div> : null}
+                  <td data-label="Biçim" className="small">
+                    {a.container?.toUpperCase() || '—'}
+                    {a.bytes ? <span className="muted"> · {formatBytes(a.bytes)}</span> : null}
                   </td>
-                  <td>
+                  <td data-label="Durum">
                     <StateBadge state={a.state} />
                   </td>
-                  <td>
+                  <td data-label="Geri getirme">
                     {a.recoverability === 'source_available' ? (
                       <span className="badge ok">Kaynaktan</span>
                     ) : (
                       <span className="badge warn">Yalnızca konumdan</span>
                     )}
                   </td>
-                  <td>
+                  <td data-label="">
                     <div className="row">
-                      <button disabled={busy === a.asset_id + 'health'} onClick={() => act(a.asset_id, 'health')}>
-                        Sağlık
-                      </button>
-                      <button disabled={busy === a.asset_id + 'reconcile'} onClick={() => act(a.asset_id, 'reconcile')}>
-                        Uzlaştır
-                      </button>
-                      <button
-                        className="ghost"
+                      <Button size="sm" disabled={busy === a.asset_id + 'health'} onClick={() => void act(a.asset_id, 'health')}>
+                        Kontrol et
+                      </Button>
+                      <Button size="sm" disabled={busy === a.asset_id + 'reconcile'} onClick={() => void act(a.asset_id, 'reconcile')}>
+                        Eşitle
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
                         disabled={busy === a.asset_id + 'restore' || a.recoverability !== 'source_available'}
-                        onClick={() => act(a.asset_id, 'restore')}
+                        onClick={() => void act(a.asset_id, 'restore')}
                       >
                         Yeniden üret
-                      </button>
+                      </Button>
                     </div>
                   </td>
                 </tr>
@@ -117,15 +117,4 @@ export function Assets() {
       )}
     </div>
   )
-}
-
-function StateBadge({ state }: { state: string }) {
-  const cls = state === 'ready' ? 'ok' : state === 'pending' ? 'warn' : 'err'
-  return <span className={`badge ${cls}`}>{state}</span>
-}
-
-function formatBytes(n: number): string {
-  if (n < 1024) return `${n} B`
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`
-  return `${(n / (1024 * 1024)).toFixed(1)} MB`
 }

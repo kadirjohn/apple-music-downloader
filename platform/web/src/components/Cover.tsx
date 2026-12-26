@@ -1,0 +1,72 @@
+import type { CSSProperties } from 'react'
+
+/**
+ * A track's picture.
+ *
+ * The catalogue has no artwork, so the tile is drawn from the title: the same hue and
+ * initials for the same song every time. Nothing here asks another site for an image,
+ * which would tell a third party what a visitor is looking at.
+ *
+ * With a `level` (0–1) the tile is a gauge: it stands dry and fills with its own colour as
+ * the file arrives.
+ */
+export function Cover({
+  title,
+  level,
+  className = '',
+  name,
+}: {
+  title: string
+  level?: number
+  className?: string
+  /** A view-transition name, for the cover that travels between a row and its panel. */
+  name?: string
+}) {
+  const filling = level !== undefined
+  return (
+    <div
+      className={`cover ${filling ? 'is-filling' : ''} ${className}`}
+      aria-hidden="true"
+      style={{ '--h': hueOf(title), '--level': level, viewTransitionName: name } as CSSProperties}
+    >
+      {filling && <span className="cover-dry" />}
+      <span className="cover-wet" />
+      <span className="cover-ink">{artInitials(title)}</span>
+    </div>
+  )
+}
+
+export function hueOf(text: string): number {
+  let h = 0
+  for (let i = 0; i < text.length; i++) {
+    h = (h * 31 + text.charCodeAt(i)) >>> 0
+  }
+  return h % 360
+}
+
+/** Up to two letters: presentation, not metadata, and it never claims to be artwork. */
+export function artInitials(text: string): string {
+  const words = text.trim().split(/\s+/).filter(Boolean)
+  if (words.length === 0) return '♪'
+  if (words.length === 1) return words[0].slice(0, 2).toLocaleUpperCase('tr')
+  return (words[0][0] + words[1][0]).toLocaleUpperCase('tr')
+}
+
+/** The light behind the page takes the colour of the track being looked at. */
+export function setAmbience(title: string | null) {
+  const root = document.documentElement.style
+  if (title === null) root.removeProperty('--track-hue')
+  else root.setProperty('--track-hue', String(hueOf(title)))
+}
+
+/** Four moving bars: something is being prepared, or is playing. */
+export function Equalizer({ paused = false }: { paused?: boolean }) {
+  return (
+    <span className={`eq ${paused ? 'paused' : ''}`} aria-hidden="true">
+      <i />
+      <i />
+      <i />
+      <i />
+    </span>
+  )
+}

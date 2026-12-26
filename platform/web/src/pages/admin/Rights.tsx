@@ -1,12 +1,15 @@
 import { useEffect, useState } from 'react'
 import { ApiError } from '../../api/client'
 import { adminApi, type AdminTrack, type RightsPolicy } from '../../api/endpoints'
+import { Button } from '../../components/Button'
+import { confirm } from '../../components/confirm'
+import { notify } from '../../components/notify'
+import { Toggle } from '../../components/Toggle'
 import { Empty, ErrorBanner, Skeleton, stateLabel } from '../../components/ui'
 
 export function Rights() {
   const [policies, setPolicies] = useState<RightsPolicy[] | null>(null)
   const [error, setError] = useState('')
-  const [notice, setNotice] = useState('')
   const [creating, setCreating] = useState(false)
   const [tracks, setTracks] = useState<AdminTrack[]>([])
 
@@ -20,10 +23,16 @@ export function Rights() {
       .catch(() => setTracks([]))
   }, [])
 
-  async function revoke(id: string) {
+  async function revoke(id: string, scope: string) {
+    const yes = await confirm({
+      title: 'Bu izin iptal edilsin mi?',
+      description: `“${scope}” kapsamındaki parçalar yeni taleplere kapanır, gönderilmemiş teslimatlar durur. Buradan geri açılamaz; yeni bir izin kaydı gerekir.`,
+      action: 'İzni iptal et',
+    })
+    if (!yes) return
     try {
       await adminApi.revokePolicy(id)
-      setNotice('Politika iptal edildi; yeni erişim ve gönderilmemiş teslimatlar kapatıldı.')
+      notify('İzin iptal edildi')
       load()
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'İptal edilemedi.')
@@ -43,11 +52,7 @@ export function Rights() {
       await adminApi.patchPolicy(id, { allow_guest_download: allow, status: 'approved' })
       // The server bumps the policy version; re-read rather than guessing the new one.
       await load()
-      setNotice(
-        allow
-          ? 'Parça misafirlere açıldı.'
-          : 'Parça artık yalnızca giriş yapan kullanıcılara açık.',
-      )
+      notify(allow ? 'Parça misafirlere açıldı' : 'Parça artık yalnızca üyelere açık')
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Güncellenemedi.')
       await load()
@@ -62,25 +67,24 @@ export function Rights() {
       <div className="page-title">
         <h1>Haklar</h1>
         <span className="spacer" />
-        <button className="primary" onClick={() => setCreating(true)}>
+        <Button variant="primary" onClick={() => setCreating(true)}>
           Yeni izin kaydı
-        </button>
+        </Button>
       </div>
       {error && <ErrorBanner message={error} />}
-      {notice && <div className="banner info">{notice}</div>}
       {creating && (
         <NewPolicyForm
           tracks={tracks}
           onClose={() => setCreating(false)}
           onCreated={(scope) => {
             setCreating(false)
-            setNotice(`“${scope}” için izin kaydı oluşturuldu.`)
+            notify(`“${scope}” için izin kaydı oluşturuldu`)
             load()
           }}
           onError={setError}
         />
       )}
-      {policies.length === 0 && <Empty title="Hak politikası yok." hint="Yukarıdan bir izin kaydı oluşturun." />}
+      {policies.length === 0 && <Empty title="İzin kaydı yok" hint="Yukarıdan bir izin kaydı oluşturun." />}
       <div className="card">
         <div className="table-wrap"><table className="responsive">
           <thead>
@@ -97,13 +101,13 @@ export function Rights() {
             {policies.map((p) => (
               <tr key={p.id}>
                 <td className="mono small">{p.scope_key}</td>
-                <td className="mono">v{p.version}</td>
-                <td>
+                <td data-label="Sürüm" className="mono">v{p.version}</td>
+                <td data-label="Durum">
                   <span className={`badge ${p.status === 'approved' ? 'ok' : p.status === 'revoked' ? 'err' : 'warn'}`}>
                     {stateLabel(p.status)}
                   </span>
                 </td>
-                <td className="small muted">
+                <td data-label="İzinler" className="small muted">
                   {[
                     p.allowed_web ? 'web' : null,
                     p.allowed_telegram ? 'telegram' : null,
@@ -113,27 +117,22 @@ export function Rights() {
                     .filter(Boolean)
                     .join(' · ') || '—'}
                 </td>
-                <td>
+                <td data-label="Misafir">
                   {/* Only meaningful with the web right: a policy without it can never
                       serve a visitor, so the control is disabled rather than misleading. */}
-                  <label className="switch">
-                    <input
-                      type="checkbox"
-                      checked={Boolean(p.allow_guest_download)}
-                      disabled={!p.allowed_web || p.status !== 'approved'}
-                      onChange={(e) => void setGuest(p.id, e.target.checked)}
-                      aria-label={`${p.scope_key} misafirlere açık`}
-                    />
-                    <span className="switch-track" aria-hidden="true">
-                      <span className="switch-thumb" />
-                    </span>
-                  </label>
+                  <Toggle
+                    bare
+                    label={`${p.scope_key} misafirlere açık`}
+                    checked={Boolean(p.allow_guest_download)}
+                    disabled={!p.allowed_web || p.status !== 'approved'}
+                    onChange={(on) => void setGuest(p.id, on)}
+                  />
                 </td>
-                <td>
+                <td data-label="">
                   {p.status === 'approved' && (
-                    <button className="danger" onClick={() => revoke(p.id)}>
+                    <Button variant="danger" size="sm" onClick={() => void revoke(p.id, p.scope_key)}>
                       İptal et
-                    </button>
+                    </Button>
                   )}
                 </td>
               </tr>
@@ -225,9 +224,9 @@ function NewPolicyForm({
     <form className="card stack" onSubmit={submit}>
       <div className="row-between">
         <h2 style={{ margin: 0 }}>Yeni izin kaydı</h2>
-        <button type="button" className="ghost sm" onClick={onClose}>
+        <Button variant="ghost" size="sm" onClick={onClose}>
           Kapat
-        </button>
+        </Button>
       </div>
       <div className="field-grid">
         <div>
@@ -237,7 +236,7 @@ function NewPolicyForm({
         <div>
           <label htmlFor="rp-track">Parça (isteğe bağlı)</label>
           <select id="rp-track" value={form.track_id} onChange={set('track_id')}>
-            <option value="">— tüm katalog —</option>
+            <option value="">Tüm katalog</option>
             {tracks.map((t) => (
               <option key={t.track_id} value={t.track_id}>
                 {t.title} · {t.artist}
@@ -265,7 +264,7 @@ function NewPolicyForm({
         {toggle('allowed_web', 'Web indirmesi', 'Kullanıcı dosyayı tarayıcıdan indirebilir.')}
         {toggle('allowed_telegram', 'Telegram teslimi', 'Dosya kullanıcının bağlı sohbetine gönderilebilir.')}
         {toggle('allow_local_library_retention', 'Yerel kütüphane', 'Dosya sunucudaki kalıcı kütüphanede tutulabilir.')}
-        {toggle('allow_remote_retention', 'Uzak depo', 'Dosya yetkili nesne deposunda tutulabilir (Remote Web).')}
+        {toggle('allow_remote_retention', 'Uzak depo', 'Dosya yetkili nesne deposunda tutulabilir.')}
         {/* Public availability rides on the web right: a visitor can only download over
             HTTP, so offering this without `allowed_web` would describe a state that can
             never be served. */}
@@ -278,10 +277,9 @@ function NewPolicyForm({
       </div>
 
       <div className="row">
-        <button className="primary" disabled={!ready || busy}>
-          {busy ? <span className="spinner" /> : null}
+        <Button variant="primary" type="submit" busy={busy} disabled={!ready || busy}>
           İzin kaydını oluştur
-        </button>
+        </Button>
         <span className="small faint">Dağıtım yetkisi olmadan kayıt oluşturulamaz.</span>
       </div>
     </form>

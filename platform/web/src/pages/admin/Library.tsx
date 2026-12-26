@@ -1,12 +1,14 @@
 import { useEffect, useState } from 'react'
 import { ApiError } from '../../api/client'
 import { adminApi, type AdminTrack } from '../../api/endpoints'
+import { Button } from '../../components/Button'
+import { Cover } from '../../components/Cover'
+import { notify } from '../../components/notify'
 import { Empty, ErrorBanner, Skeleton, tagLabel } from '../../components/ui'
 
 export function Library() {
   const [tracks, setTracks] = useState<AdminTrack[] | null>(null)
   const [error, setError] = useState('')
-  const [notice, setNotice] = useState('')
   const [editing, setEditing] = useState<AdminTrack | null>(null)
   const [primary, setPrimary] = useState('')
   const [manual, setManual] = useState('')
@@ -20,7 +22,7 @@ export function Library() {
     if (!editing) return
     try {
       await adminApi.setTags(editing.track_id, primary, manual.split(/[\s,]+/).filter(Boolean))
-      setNotice('Etiketler güncellendi.')
+      notify('Etiketler güncellendi')
       setEditing(null)
       const r = await adminApi.tracks()
       setTracks(r.tracks)
@@ -37,18 +39,17 @@ export function Library() {
       <div className="page-title">
         <h1>Kütüphane</h1>
         <span className="spacer" />
-        <button className="primary" onClick={() => setCreating(true)}>
+        <Button variant="primary" onClick={() => setCreating(true)}>
           Yeni parça
-        </button>
+        </Button>
       </div>
       {error && <ErrorBanner message={error} />}
-      {notice && <div className="banner info">{notice}</div>}
       {creating && (
         <NewTrackForm
           onClose={() => setCreating(false)}
           onCreated={async (title) => {
             setCreating(false)
-            setNotice(`“${title}” eklendi. Talebe açılması için bir hak kaydı gerekir.`)
+            notify(`“${title}” eklendi`, { description: 'Talebe açılması için bir hak kaydı gerekir.' })
             const r = await adminApi.tracks()
             setTracks(r.tracks)
           }}
@@ -56,14 +57,14 @@ export function Library() {
         />
       )}
       {tracks.length === 0 && (
-        <Empty title="Katalog boş." hint="Yukarıdan yeni parça ekleyin ya da demo kataloğu yükleyin." />
+        <Empty title="Katalog boş" hint="Yukarıdan yeni parça ekleyin ya da demo kataloğu yükleyin." />
       )}
       <div className="card">
         <div className="table-wrap"><table className="responsive">
           <thead>
             <tr>
               <th>Parça</th>
-              <th>Hak eşleşmesi</th>
+              <th>Hak kaydı</th>
               <th>Etiketler</th>
               <th />
             </tr>
@@ -72,13 +73,20 @@ export function Library() {
             {tracks.map((t) => (
               <tr key={t.track_id}>
                 <td>
-                  <strong>{t.title}</strong>
-                  <div className="muted small">{t.artist}</div>
+                  <div className="row" style={{ flexWrap: 'nowrap' }}>
+                    <Cover title={t.title} />
+                    <div>
+                      <strong>{t.title}</strong>
+                      <div className="muted small">{t.artist}</div>
+                    </div>
+                  </div>
                 </td>
-                <td>{t.rights_mapped ? <span className="badge ok">Eşleşti</span> : <span className="badge warn">Eksik</span>}</td>
-                <td className="small muted">{t.tags.map(tagLabel).join(' ') || '—'}</td>
-                <td>
-                  <button
+                <td data-label="Hak kaydı">{t.rights_mapped ? <span className="badge ok">Eşleşti</span> : <span className="badge warn">Eksik</span>}</td>
+                <td data-label="Etiketler" className="small muted">{t.tags.map(tagLabel).join(' ') || '—'}</td>
+                <td data-label="">
+                  <Button
+                    size="sm"
+                    aria-label={`${t.title}: etiketleri düzenle`}
                     onClick={() => {
                       setEditing(t)
                       setPrimary(t.tags[0] ?? '')
@@ -86,7 +94,7 @@ export function Library() {
                     }}
                   >
                     Düzenle
-                  </button>
+                  </Button>
                 </td>
               </tr>
             ))}
@@ -95,22 +103,22 @@ export function Library() {
       </div>
       {editing && (
         <div className="card stack">
-          <h2>Etiketler — {editing.title}</h2>
+          <h2>{editing.title}: etiketler</h2>
           <div>
             <label htmlFor="primary">Birincil etiket</label>
-            <input id="primary" value={primary} onChange={(e) => setPrimary(e.target.value)} style={{ width: '100%' }} />
+            <input id="primary" value={primary} onChange={(e) => setPrimary(e.target.value)} />
           </div>
           <div>
             <label htmlFor="manual">Ek etiketler (boşluk veya virgülle)</label>
-            <input id="manual" value={manual} onChange={(e) => setManual(e.target.value)} style={{ width: '100%' }} />
+            <input id="manual" value={manual} onChange={(e) => setManual(e.target.value)} />
           </div>
           <div className="row">
-            <button className="primary" onClick={save}>
+            <Button variant="primary" onClick={() => void save()}>
               Kaydet
-            </button>
-            <button className="ghost" onClick={() => setEditing(null)}>
+            </Button>
+            <Button variant="ghost" onClick={() => setEditing(null)}>
               Vazgeç
-            </button>
+            </Button>
           </div>
         </div>
       )}
@@ -175,9 +183,9 @@ function NewTrackForm({
     <form className="card stack" onSubmit={submit}>
       <div className="row-between">
         <h2 style={{ margin: 0 }}>Yeni parça</h2>
-        <button type="button" className="ghost sm" onClick={onClose}>
+        <Button variant="ghost" size="sm" onClick={onClose}>
           Kapat
-        </button>
+        </Button>
       </div>
       <div className="field-grid">
         <div>
@@ -199,7 +207,7 @@ function NewTrackForm({
         <div>
           <label htmlFor="nt-source">Kaynak türü</label>
           <select id="nt-source" value={form.source_kind} onChange={set('source_kind')}>
-            <option value="fixture">Fixture (geliştirme)</option>
+            <option value="fixture">Deneme dosyası (geliştirme)</option>
             <option value="upload">Yüklenen dosya</option>
             <option value="licensed_remote">Yetkili uzak kaynak</option>
           </select>
@@ -229,10 +237,9 @@ function NewTrackForm({
         Parça eklendikten sonra Haklar sayfasından bir izin kaydı bağlamadan talep kabul edilmez.
       </p>
       <div className="row">
-        <button className="primary" disabled={!ready || busy}>
-          {busy ? <span className="spinner" /> : null}
+        <Button variant="primary" type="submit" busy={busy} disabled={!ready || busy}>
           Parçayı ekle
-        </button>
+        </Button>
       </div>
     </form>
   )

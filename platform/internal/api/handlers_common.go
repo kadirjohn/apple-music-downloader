@@ -2,7 +2,6 @@ package api
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"io"
@@ -189,24 +188,6 @@ func (s *Server) attachQueueInfo(ctx context.Context, dto map[string]any, req do
 	}
 }
 
-// publishRequestEvent appends a request event and fans it out to SSE subscribers.
-func (s *Server) publishRequestEvent(r *http.Request, req domain.Request) {
-	ctx := r.Context()
-	var ev domain.Event
-	err := s.DB.Tx(ctx, func(tx *sql.Tx) error {
-		ev = domain.Event{
-			EventType: "request_created", EntityKind: "request", EntityID: string(req.ID),
-			ActorUserID: req.UserID, AudienceScope: "user:" + string(req.UserID),
-			PayloadJSON: `{"request_id":"` + string(req.ID) + `","state":"` + string(req.State) + `"}`,
-			CreatedAt:   s.Now(),
-		}
-		return s.Events.Append(ctx, tx, ev)
-	})
-	if err == nil && s.Hub != nil {
-		s.Hub.Publish(ev)
-	}
-}
-
 // -- SSE ---------------------------------------------------------------------
 
 // handleSSE streams the caller's own events with durable replay.
@@ -227,6 +208,10 @@ func (s *Server) handleSSE(w http.ResponseWriter, r *http.Request) {
 
 	audience := "user:" + p.UserID
 	cursor := parseCursor(r)
+	// Listen before replaying, so nothing written in between is lost; what arrives twice is
+	// skipped by its id.
+	_, ch, cancel := s.Hub.Subscribe(audience)
+	defer cancel()
 	// Replay from the durable ledger first.
 	for {
 		batch, err := s.Events.Since(r.Context(), audience, cursor, 200)
@@ -247,9 +232,6 @@ func (s *Server) handleSSE(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 	}
-
-	_, ch, cancel := s.Hub.Subscribe(audience)
-	defer cancel()
 
 	heartbeat := time.NewTicker(15 * time.Second)
 	defer heartbeat.Stop()

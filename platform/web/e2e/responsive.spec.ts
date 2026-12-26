@@ -109,18 +109,32 @@ test('a request prepared into the library still offers a download', async ({ pag
   await login(page)
 
   // Ask from inside the page so the call carries the browser's session cookie.
-  const payload = await page.evaluate(async () => {
-    const res = await fetch('/api/platform/v1/requests?states=ready,fulfilled', {
-      credentials: 'same-origin',
+  await page.evaluate(async () => {
+    const api = '/api/platform/v1'
+    const { csrf_token } = await (await fetch(`${api}/auth/me`)).json()
+    const { results } = await (await fetch(`${api}/catalog/search?q=Quiet`)).json()
+    const res = await fetch(`${api}/requests`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf_token, 'Idempotency-Key': `e2e-${Date.now()}` },
+      body: JSON.stringify({
+        track_id: results[0].track_id,
+        profile_id: results[0].available_profiles[0].profile_id,
+        delivery_preference: 'web_download',
+        fallback_allowed: true,
+      }),
     })
-    return res.ok ? res.json() : null
+    if (!res.ok) throw new Error(await res.text())
   })
-  expect(payload).not.toBeNull()
-  const { requests } = payload as {
-    requests: { request_id: string; title?: string; state: string; availability?: { grant_endpoint?: string } }[]
-  }
-  const fetchable = requests.filter((r) => r.availability?.grant_endpoint)
-  test.skip(fetchable.length === 0, 'no fetchable request in this database')
+  type Listed = { request_id: string; title?: string; availability?: { grant_endpoint?: string } }
+  const list = (): Promise<Listed[]> =>
+    page.evaluate(async () => {
+      const res = await fetch('/api/platform/v1/requests?states=ready,fulfilled')
+      return (await res.json()).requests
+    })
+  await expect
+    .poll(async () => (await list()).filter((r) => r.availability?.grant_endpoint).length, { timeout: 30_000 })
+    .toBeGreaterThan(0)
+  const fetchable = (await list()).filter((r) => r.availability?.grant_endpoint)
 
   await page.getByRole('link', { name: 'Taleplerim' }).click()
   await expect(page.getByRole('heading', { name: 'Taleplerim' })).toBeVisible()

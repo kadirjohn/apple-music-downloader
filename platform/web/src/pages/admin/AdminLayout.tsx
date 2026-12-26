@@ -1,7 +1,9 @@
-import { NavLink, Outlet } from 'react-router-dom'
+import { useEffect, useState, type ReactNode } from 'react'
+import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import {
   IconAlbum,
   IconBackup,
+  IconChevronRight,
   IconFile,
   IconGauge,
   IconQueue,
@@ -14,7 +16,6 @@ import {
   IconUpload,
   IconUsers,
 } from '../../components/icons'
-import type { ReactNode } from 'react'
 
 type Item = { to: string; label: string; icon: ReactNode; end?: boolean }
 
@@ -60,22 +61,38 @@ const GROUPS: { label: string; items: Item[] }[] = [
 ]
 
 export function AdminLayout() {
+  const { pathname } = useLocation()
+  const [open, setOpen] = useState(false)
+  const here = GROUPS.flatMap((g) => g.items).find((i) => (i.end ? pathname === i.to : pathname.startsWith(i.to))) ?? GROUPS[0].items[0]
+
+  // Choosing a section closes the list it was chosen from.
+  useEffect(() => setOpen(false), [pathname])
+
   return (
     <div className="admin-layout">
-      <nav className="admin-side" aria-label="Yönetim bölümleri">
-        {GROUPS.map((g) => (
-          <div key={g.label} style={{ display: 'contents' }}>
-            <div className="group-label">{g.label}</div>
-            {g.items.map((item) => (
-              <NavLink key={item.to} to={item.to} end={item.end}>
-                {item.icon}
-                {item.label}
-              </NavLink>
-            ))}
-          </div>
-        ))}
-      </nav>
-      <section style={{ minWidth: 0 }}>
+      <div>
+        <button type="button" className="admin-switch" aria-expanded={open} aria-controls="admin-side" onClick={() => setOpen((o) => !o)}>
+          <span>
+            {here.icon}
+            {here.label}
+          </span>
+          <IconChevronRight size={18} />
+        </button>
+        <nav id="admin-side" className={`admin-side ${open ? 'open' : ''}`} aria-label="Yönetim bölümleri">
+          {GROUPS.map((g) => (
+            <div key={g.label} style={{ display: 'contents' }}>
+              <div className="group-label">{g.label}</div>
+              {g.items.map((item) => (
+                <NavLink key={item.to} to={item.to} end={item.end}>
+                  {item.icon}
+                  {item.label}
+                </NavLink>
+              ))}
+            </div>
+          ))}
+        </nav>
+      </div>
+      <section className="page" key={pathname} style={{ minWidth: 0 }}>
         <Outlet />
       </section>
     </div>

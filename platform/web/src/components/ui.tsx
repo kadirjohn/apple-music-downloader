@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
-import { IconAlert, IconCheck, IconClock, IconInfo, IconInbox } from './icons'
+import { Button } from './Button'
+import { IconAlert, IconClock, IconInfo, IconInbox } from './icons'
 
 /**
  * Human labels for every backend enum the UI can receive.
@@ -54,6 +55,8 @@ const STATE_LABELS: Record<string, string> = {
   needs_acquisition: 'Hazırlanacak',
   // misc
   unknown: 'Bilinmiyor',
+  complete: 'Tam',
+  partial: 'Kısmi',
   disabled: 'Kapalı',
   enabled: 'Açık',
   ok: 'Tamam',
@@ -66,6 +69,7 @@ export function stateLabel(state: string): string {
 
 const RESOLUTION_LABELS: Record<string, string> = {
   new_acquisition: 'Yeni hazırlama',
+  fallback_acquisition: 'Web için hazırlama',
   joined_inflight: 'Mevcut işe eklendi',
   telegram_cache_hit: 'Telegram önbelleğinden',
   local_ephemeral_hit: 'Geçici kopyadan',
@@ -147,7 +151,6 @@ const TONE: Record<string, 'ok' | 'warn' | 'err' | 'info'> = {
   waiting_rate_limit: 'warn',
   uncertain: 'warn',
   suspect: 'warn',
-  needs_acquisition: 'warn',
   pending: 'warn',
   paused: 'warn',
 }
@@ -186,15 +189,13 @@ export function Skeleton({ lines = 3 }: { lines?: number }) {
 /** Skeleton shaped like a list of tracks, so loading does not jump to a different layout. */
 export function TrackListSkeleton({ rows = 5 }: { rows?: number }) {
   return (
-    <div className="list" aria-busy="true" aria-label="Yükleniyor">
+    <div className="pub-list" aria-busy="true" aria-label="Yükleniyor">
       {Array.from({ length: rows }).map((_, i) => (
-        <div key={i} className="list-item">
-          <div className="row grow">
-            <div className="skeleton" style={{ width: 44, height: 44, borderRadius: 6 }} />
-            <div className="grow stack-sm">
-              <div className="skeleton" style={{ width: `${45 + (i % 3) * 10}%` }} />
-              <div className="skeleton" style={{ width: `${25 + (i % 2) * 8}%`, height: 10 }} />
-            </div>
+        <div key={i} className="track-row" style={{ pointerEvents: 'none' }}>
+          <div className="skeleton" style={{ width: 52, height: 52, borderRadius: 12 }} />
+          <div className="stack-sm">
+            <div className="skeleton" style={{ width: `${45 + (i % 3) * 10}%` }} />
+            <div className="skeleton" style={{ width: `${25 + (i % 2) * 8}%`, height: 10 }} />
           </div>
         </div>
       ))}
@@ -221,8 +222,8 @@ export function Empty({
         <Icon size={28} />
       </span>
       <strong>{title}</strong>
-      {hint && <div className="small" style={{ maxWidth: 420 }}>{hint}</div>}
-      {action && <div style={{ marginTop: 8 }}>{action}</div>}
+      {hint && <div style={{ maxWidth: 420 }}>{hint}</div>}
+      {action && <div className="action">{action}</div>}
     </div>
   )
 }
@@ -234,20 +235,10 @@ export function ErrorBanner({ message, onRetry }: { message: string; onRetry?: (
       <IconAlert size={18} />
       <span>{message}</span>
       {onRetry && (
-        <button className="ghost" onClick={onRetry}>
+        <Button size="sm" onClick={onRetry}>
           Yeniden dene
-        </button>
+        </Button>
       )}
-    </div>
-  )
-}
-
-/** A positive confirmation that disappears on its own page change. */
-export function Notice({ message }: { message: string }) {
-  return (
-    <div className="banner ok" role="status">
-      <IconCheck size={18} />
-      <span>{message}</span>
     </div>
   )
 }
@@ -259,6 +250,57 @@ export function InfoBanner({ message, action }: { message: string; action?: Reac
       <IconInfo size={18} />
       <span>{message}</span>
       {action}
+    </div>
+  )
+}
+
+export interface Choice<T extends string> {
+  value: T
+  title: string
+  hint?: ReactNode
+  /** Stands at the right of the title: a badge or an icon. */
+  mark?: ReactNode
+}
+
+/** One choice out of a few that each need a sentence. One tab stop; the arrows move it. */
+export function RadioCards<T extends string>({
+  label,
+  options,
+  value,
+  onChange,
+}: {
+  label: string
+  options: readonly Choice<T>[]
+  value: string
+  onChange: (value: T) => void
+}) {
+  const at = options.findIndex((o) => o.value === value)
+  return (
+    <div className="radio-cards" role="radiogroup" aria-label={label}>
+      {options.map((o, i) => (
+        <div
+          key={o.value}
+          className={`radio-card ${i === at ? 'selected' : ''}`}
+          role="radio"
+          aria-checked={i === at}
+          tabIndex={i === Math.max(at, 0) ? 0 : -1}
+          onClick={() => onChange(o.value)}
+          onKeyDown={(e) => {
+            const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key]
+            if (step === undefined && e.key !== 'Enter' && e.key !== ' ') return
+            e.preventDefault()
+            const next = (i + (step ?? 0) + options.length) % options.length
+            onChange(options[next].value)
+            ;(e.currentTarget.parentElement?.children[next] as HTMLElement | undefined)?.focus()
+          }}
+        >
+          <div className="row-between">
+            <div className="title">{o.title}</div>
+            {o.mark}
+          </div>
+          {o.hint && <div className="hint">{o.hint}</div>}
+        </div>
+      ))}
     </div>
   )
 }
@@ -342,26 +384,6 @@ export function clockDuration(ms: number | undefined): string {
   const m = Math.floor(total / 60)
   const s = total % 60
   return `${m}:${s.toString().padStart(2, '0')}`
-}
-
-/**
- * Deterministic initials for cover art, derived from the title so a track always gets
- * the same tile. This is presentation, not metadata: it never claims to be artwork.
- */
-export function artInitials(text: string): string {
-  const words = text.trim().split(/\s+/).filter(Boolean)
-  if (words.length === 0) return '♪'
-  if (words.length === 1) return words[0].slice(0, 2).toUpperCase()
-  return (words[0][0] + words[1][0]).toUpperCase()
-}
-
-/** Cover-art placeholder sized by context. */
-export function Art({ text, size = 'sm' }: { text: string; size?: 'sm' | 'md' | 'xl' }) {
-  return (
-    <div className={`art art-${size}`} aria-hidden="true">
-      {artInitials(text)}
-    </div>
-  )
 }
 
 /**

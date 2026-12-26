@@ -1,221 +1,214 @@
 import { useEffect, useState } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { Link, useParams } from 'react-router-dom'
+import { GlassTabs } from '@/components/liquid-glass/glass-tabs'
 import { ApiError, type TrackDetail } from '../api/client'
 import { catalogApi, requestsApi } from '../api/endpoints'
-import { Art, clockDuration, ErrorBanner, Skeleton, StateBadge, TagList, formatBytes } from '../components/ui'
-import { IconCheck, IconDownload, IconSend } from '../components/icons'
+import { useGuestOpen, useStatus } from '../api/status'
+import { Button } from '../components/Button'
+import { Cover, setAmbience } from '../components/Cover'
+import { IconCheck, IconDownload, IconSend, IconShare } from '../components/icons'
+import { Toggle } from '../components/Toggle'
+import { ErrorBanner, RadioCards, Skeleton, StateBadge, TagList, clockDuration, formatBytes } from '../components/ui'
+import { DownloadButton, levelOf, progressLine } from '../downloads/DownloadButton'
+import { useDownloads } from '../downloads/DownloadsProvider'
+import { shareTrack } from '../share'
+import { webChoice } from './Search'
 
-type Preference = 'telegram_first' | 'web_download'
+type Way = 'web' | 'telegram'
 
 export function Track() {
-  const { trackId } = useParams<{ trackId: string }>()
-  const navigate = useNavigate()
+  const { trackId = '' } = useParams<{ trackId: string }>()
   const [track, setTrack] = useState<TrackDetail | null>(null)
   const [profileId, setProfileId] = useState('')
-  const [preference, setPreference] = useState<Preference>('web_download')
-  const [fallback, setFallback] = useState(true)
+  const [way, setWay] = useState<Way>('web')
   const [error, setError] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [result, setResult] = useState<{ request_id: string; state: string } | null>(null)
+  const downloads = useDownloads()
+  const guestOpen = useGuestOpen()
+  const status = useStatus()
 
   useEffect(() => {
-    if (!trackId) return
+    let left = false
     catalogApi
       .track(trackId)
       .then((t) => {
+        if (left) return
         setTrack(t)
-        // Preselect the first profile that can be produced right now; a profile the
-        // source cannot serve is never preselected, so the default is always actionable.
+        setAmbience(t.title)
+        document.title = `${t.title} · ${t.artist}`
+        // A profile the source cannot serve is never chosen for the member, so the first
+        // press always does something.
         const first =
           t.available_profiles.find((p) => p.availability === 'ready') ??
           t.available_profiles.find((p) => p.availability === 'needs_acquisition')
         setProfileId(first?.profile_id ?? '')
-        if (!t.permitted_modes.includes('telegram_native')) setPreference('web_download')
+        setWay(t.permitted_modes.length > 0 && t.permitted_modes.every((m) => m === 'telegram_native') ? 'telegram' : 'web')
       })
-      .catch((err) => setError(err instanceof ApiError ? err.message : 'Parça yüklenemedi.'))
+      .catch((err: unknown) => {
+        if (!left) setError(err instanceof ApiError ? err.message : 'Parça yüklenemedi.')
+      })
+    return () => {
+      left = true
+    }
   }, [trackId])
 
-  async function submit() {
-    if (!trackId || !profileId) return
-    setBusy(true)
+  if (error) return <ErrorBanner message={error} />
+  if (!track) return <TrackSkeleton />
+
+  const canTelegram = track.permitted_modes.includes('telegram_native')
+  // An empty list means nothing has been prepared yet, not that nothing is allowed.
+  const canWeb = track.permitted_modes.length === 0 || track.permitted_modes.some((m) => m !== 'telegram_native')
+  const usable = track.available_profiles.filter((p) => p.availability !== 'unavailable')
+  const item = downloads.forTrack(track.track_id)
+  const note = way === 'web' ? progressLine(item) : ''
+
+  return (
+    <>
+      <div className="track-hero">
+        <Cover title={track.title} level={levelOf(item, downloads.asking.has(track.track_id))} />
+        <div style={{ minWidth: 0 }}>
+          <h1>{track.title}</h1>
+          <div className="who">{track.artist}</div>
+          <div className="specs">
+            {track.album && <span>{track.album}</span>}
+            {track.duration_ms ? <span>{clockDuration(track.duration_ms)}</span> : null}
+            {track.release_date && <span>{track.release_date}</span>}
+            {track.isrc && <span>{track.isrc}</span>}
+          </div>
+          <div className="panel-actions">
+            {canTelegram && canWeb && (
+              <GlassTabs<Way>
+                aria-label="Teslim yöntemi"
+                size="lg"
+                value={way}
+                onValueChange={setWay}
+                options={[
+                  { value: 'web', label: 'İndir', icon: <IconDownload /> },
+                  { value: 'telegram', label: 'Telegram', icon: <IconSend /> },
+                ]}
+              />
+            )}
+            {way === 'web' ? (
+              <DownloadButton wanted={webChoice(track, profileId)} />
+            ) : (
+              <TelegramButton key={`${track.track_id}:${profileId}`} trackId={track.track_id} profileId={profileId} />
+            )}
+            <Button
+              variant="glass"
+              size="lg"
+              iconOnly
+              icon={<IconShare />}
+              aria-label="Paylaş"
+              title="Paylaş"
+              onClick={() =>
+                void shareTrack({ trackId: track.track_id, title: track.title, artist: track.artist }, { guestOpen: guestOpen === true, publicUrl: status?.public_url })
+              }
+            />
+          </div>
+          <p className="sheet-note" aria-live="polite" style={{ marginTop: 'var(--s-3)', minHeight: 20 }}>
+            {note}
+          </p>
+          {!track.source_mapped && <span className="badge warn">Kaynak eşleşmesi yok</span>}
+          <TagList tags={track.tags} />
+        </div>
+      </div>
+
+      <div className="stack">
+        <section>
+          <h2 className="section-title">Kalite</h2>
+          {usable.length === 0 ? (
+            <p className="muted">Bu parça için indirilebilir bir kalite yok.</p>
+          ) : (
+            <RadioCards
+              label="Kalite"
+              value={profileId}
+              onChange={setProfileId}
+              options={usable.map((p) => ({
+                value: p.profile_id,
+                title: p.display_name,
+                mark: <StateBadge state={p.availability} />,
+                hint: [
+                  p.actual_container ? p.actual_container.toUpperCase() : 'Biçim hazırlanınca belli olur',
+                  p.actual_codec,
+                  p.bytes ? formatBytes(p.bytes) : '',
+                ]
+                  .filter(Boolean)
+                  .join(' · '),
+              }))}
+            />
+          )}
+        </section>
+        {way === 'web' && canWeb && (
+          <div className="card toggle-row">
+            <Toggle
+              label="Bu tarayıcıda da sakla"
+              description="İnternetsiz dinler, sunucuya gitmeden yeniden kaydedersiniz. Bu tarayıcıyı kullanan herkes görebilir."
+              checked={downloads.keep}
+              onChange={downloads.setKeep}
+            />
+          </div>
+        )}
+      </div>
+    </>
+  )
+}
+
+/** Telegram delivers it, so there is nothing to wait for here: ask, then follow the request. */
+function TelegramButton({ trackId, profileId }: { trackId: string; profileId: string }) {
+  const [state, setState] = useState<'idle' | 'busy' | 'sent'>('idle')
+  const [error, setError] = useState('')
+  const [fallback, setFallback] = useState(true)
+
+  async function send() {
+    setState('busy')
     setError('')
     try {
-      const req = await requestsApi.create(trackId, profileId, preference, fallback, crypto.randomUUID())
-      setResult(req)
+      // randomUUID needs HTTPS, and a home server is often opened without it.
+      const key = crypto.randomUUID?.() ?? `web-${Date.now()}-${Math.random().toString(36).slice(2)}`
+      await requestsApi.create(trackId, profileId, 'telegram_first', fallback, key)
+      setState('sent')
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Talep oluşturulamadı.')
-    } finally {
-      setBusy(false)
+      setState('idle')
     }
   }
 
-  if (!track && !error) return <Skeleton lines={5} />
-  if (!track) return <ErrorBanner message={error} />
-
-  const canTelegram = track.permitted_modes.includes('telegram_native')
-  const usable = track.available_profiles.filter((p) => p.availability !== 'unavailable')
-
+  if (state === 'sent') {
+    return (
+      <>
+        <span className="badge ok">
+          <IconCheck size={13} />
+          Talep oluşturuldu
+        </span>
+        <Button variant="primary" size="lg" asChild>
+          <Link to="/requests">Taleplerime git</Link>
+        </Button>
+      </>
+    )
+  }
   return (
-    <div className="stack">
-      <div className="card">
-        <div className="row" style={{ alignItems: 'flex-start', gap: 'var(--s-5)' }}>
-          <Art text={track.title} size="xl" />
-          <div className="grow" style={{ minWidth: 0 }}>
-            <div className="eyebrow">Parça</div>
-            <h1 style={{ marginTop: 'var(--s-1)' }}>{track.title}</h1>
-            <p className="muted" style={{ marginTop: 'var(--s-2)' }}>
-              {track.artist}
-              {track.album ? ` · ${track.album}` : ''}
-            </p>
-            <div className="row" style={{ marginTop: 'var(--s-3)' }}>
-              {track.duration_ms ? <span className="badge">{clockDuration(track.duration_ms)}</span> : null}
-              {track.isrc ? <span className="badge mono">{track.isrc}</span> : null}
-              {track.release_date ? <span className="badge">{track.release_date}</span> : null}
-              {!track.source_mapped && <span className="badge warn">Kaynak eşleşmesi yok</span>}
-            </div>
-            {track.tags.length > 0 && (
-              <div style={{ marginTop: 'var(--s-3)' }}>
-                <TagList tags={track.tags} />
-              </div>
-            )}
-          </div>
+    <>
+      <Button variant="primary" size="lg" icon={<IconSend />} busy={state === 'busy'} disabled={!profileId || state === 'busy'} onClick={() => void send()}>
+        Telegram’a gönder
+      </Button>
+      <label className="check-row" style={{ order: 9, flexBasis: '100%' }}>
+        <input type="checkbox" checked={fallback} onChange={(e) => setFallback(e.target.checked)} />
+        Telegram’a ulaşmazsa web indirmesine izin ver
+      </label>
+      {error && (
+        <div style={{ order: 10, flexBasis: '100%' }}>
+          <ErrorBanner message={error} />
         </div>
-      </div>
+      )}
+    </>
+  )
+}
 
-      <div className="card">
-        <div className="card-header">
-          <h2>Kalite</h2>
-          <span className="card-sub">{usable.length} kullanılabilir profil</span>
-        </div>
-        {usable.length === 0 ? (
-          <p className="muted small">Bu parça için kullanılabilir kalite profili yok.</p>
-        ) : (
-          <div
-            className="radio-cards"
-            role="radiogroup"
-            aria-label="Kalite profili"
-            style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))' }}
-          >
-            {usable.map((p) => {
-              const selected = profileId === p.profile_id
-              return (
-                <div
-                  key={p.profile_id}
-                  className={`radio-card${selected ? ' selected' : ''}`}
-                  role="radio"
-                  aria-checked={selected}
-                  tabIndex={0}
-                  onClick={() => setProfileId(p.profile_id)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault()
-                      setProfileId(p.profile_id)
-                    }
-                  }}
-                >
-                  <div className="row-between">
-                    <div className="title">{p.display_name}</div>
-                    <StateBadge state={p.availability} />
-                  </div>
-                  <div className="hint" style={{ marginTop: 'var(--s-2)' }}>
-                    {p.actual_container ? p.actual_container.toUpperCase() : 'Biçim hazırlanacak'}
-                    {p.actual_codec ? ` · ${p.actual_codec}` : ''}
-                    {p.bytes ? ` · ${formatBytes(p.bytes)}` : ''}
-                  </div>
-                  {p.delivery_modes?.length > 0 && (
-                    <div className="hint xs" style={{ marginTop: 'var(--s-1)' }}>
-                      {p.delivery_modes.map((m) => (m === 'telegram_native' ? 'Telegram' : 'Web')).join(' · ')}
-                    </div>
-                  )}
-                </div>
-              )
-            })}
-          </div>
-        )}
-      </div>
-
-      <div className="card">
-        <div className="card-header">
-          <h2>Teslim yöntemi</h2>
-        </div>
-        <div className="radio-cards">
-          {canTelegram && (
-            <div
-              className={`radio-card${preference === 'telegram_first' ? ' selected' : ''}`}
-              role="radio"
-              aria-checked={preference === 'telegram_first'}
-              tabIndex={0}
-              onClick={() => setPreference('telegram_first')}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault()
-                  setPreference('telegram_first')
-                }
-              }}
-            >
-              <div className="row" style={{ gap: 'var(--s-2)' }}>
-                <IconSend size={16} />
-                <div className="title">Telegram</div>
-              </div>
-              <div className="hint">Dosya Telegram'a gönderilir; ulaşmazsa web indirmesine dönülür.</div>
-            </div>
-          )}
-          <div
-            className={`radio-card${preference === 'web_download' ? ' selected' : ''}`}
-            role="radio"
-            aria-checked={preference === 'web_download'}
-            tabIndex={0}
-            onClick={() => setPreference('web_download')}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === ' ') {
-                e.preventDefault()
-                setPreference('web_download')
-              }
-            }}
-          >
-            <div className="row" style={{ gap: 'var(--s-2)' }}>
-              <IconDownload size={16} />
-              <div className="title">Web'den indir</div>
-            </div>
-            <div className="hint">Dosya hazırlanır ve kısa süreli bir indirme bağlantısı verilir.</div>
-          </div>
-        </div>
-
-        {canTelegram && preference === 'telegram_first' && (
-          <label
-            className="row small"
-            style={{ marginTop: 'var(--s-4)', marginBottom: 0, cursor: 'pointer' }}
-          >
-            <input type="checkbox" checked={fallback} onChange={(e) => setFallback(e.target.checked)} />
-            Telegram ulaşmazsa web indirmesine izin ver
-          </label>
-        )}
-
-        {error && (
-          <div style={{ marginTop: 'var(--s-4)' }}>
-            <ErrorBanner message={error} />
-          </div>
-        )}
-
-        <div className="row" style={{ marginTop: 'var(--s-5)' }}>
-          {result ? (
-            <>
-              <span className="badge ok">
-                <IconCheck size={13} />
-                Talep oluşturuldu
-              </span>
-              <button className="primary" onClick={() => navigate('/requests')}>
-                Taleplerime git
-              </button>
-            </>
-          ) : (
-            <button className="primary" disabled={busy || !profileId} onClick={submit}>
-              {busy ? <span className="spinner" /> : <IconDownload size={16} />}
-              {busy ? 'Gönderiliyor…' : 'Talebi oluştur'}
-            </button>
-          )}
-          {!profileId && <span className="small faint">Önce bir kalite profili seçin.</span>}
-        </div>
+function TrackSkeleton() {
+  return (
+    <div className="track-hero" aria-busy="true" aria-label="Yükleniyor">
+      <div className="skeleton" style={{ width: '100%', height: 'auto', aspectRatio: 1, borderRadius: 24 }} />
+      <div style={{ width: '100%' }}>
+        <Skeleton lines={4} />
       </div>
     </div>
   )

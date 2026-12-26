@@ -1,48 +1,35 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Cover } from '../guest/Cover'
-import {
-  DeviceStorageError,
-  clear,
-  exportBlob,
-  get,
-  list,
-  onLibraryChanged,
-  remove,
-  usage,
-  type DeviceFileMeta,
-} from '../guest/deviceLibrary'
-import { formatBytes, relativeTime } from '../components/ui'
-import { IconAlert, IconDownload, IconInbox } from '../components/icons'
+import { Button } from '../components/Button'
+import { confirm } from '../components/confirm'
+import { Cover, Equalizer } from '../components/Cover'
+import { IconDownload, IconPlay, IconTrash } from '../components/icons'
+import { notify, warn } from '../components/notify'
+import { Empty, ErrorBanner, TrackListSkeleton, formatBytes, relativeTime } from '../components/ui'
+import { DeviceStorageError, clear, exportBlob, get, list, onLibraryChanged, remove, space, type DeviceFileMeta } from '../downloads/deviceLibrary'
+import { usePlayer } from '../player/player'
 
 /**
- * "Bu cihazda" — the browser's own archive.
+ * "Bu cihazda": the files this browser keeps.
  *
- * Opening this page never contacts the server for media: every row is a file already in
- * IndexedDB, and exporting one reads it straight from the blob. That is what makes the
- * second download work with the network blocked.
+ * Nothing on this page asks the server for media. Every row is already here, so it plays,
+ * and is saved to the disk again, with the network unplugged.
  */
-export function DeviceLibrary() {
+export function DeviceLibrary({ home }: { home: string }) {
   const [files, setFiles] = useState<DeviceFileMeta[] | null>(null)
-  const [totals, setTotals] = useState({ files: 0, bytes: 0 })
   const [error, setError] = useState('')
-  const [confirmClear, setConfirmClear] = useState(false)
-  const [notice, setNotice] = useState('')
+  const [filter, setFilter] = useState('')
+  const [room, setRoom] = useState<{ used: number; quota: number } | null>(null)
+  const { current, playing, toggle, stop } = usePlayer()
 
   const reload = useCallback(async () => {
     try {
-      const rows = await list()
-      setFiles(rows)
-      setTotals(await usage())
+      setFiles(await list())
       setError('')
+      setRoom(await space())
     } catch (err) {
-      // A blocked or broken database is a state to explain, not a crash.
       setFiles([])
-      setError(
-        err instanceof DeviceStorageError
-          ? err.message
-          : 'Tarayıcıdaki kayıtlar okunamadı.',
-      )
+      setError(err instanceof DeviceStorageError ? err.message : 'Tarayıcıdaki kayıtlar okunamadı.')
     }
   }, [])
 
@@ -54,118 +41,114 @@ export function DeviceLibrary() {
   async function exportOne(meta: DeviceFileMeta) {
     const file = await get(meta.key)
     if (!file) {
-      // The row outlived its bytes. Remove the hollow record so the list stops lying.
+      // The row outlived its bytes (a browser may clear either). It must stop promising.
       await remove(meta.key)
-      void reload()
+      warn(`${meta.title} artık bu tarayıcıda yok`, { description: 'Tarayıcı yer açmak için silmiş. Yeniden indirebilirsin.' })
       return
     }
-    if (!exportBlob(file.blob, file.filename)) {
-      setNotice('Tarayıcı indirmeyi başlatmadı. Tekrar deneyin.')
-      return
-    }
-    setNotice('Dosya indirildi.')
+    if (exportBlob(file.blob, file.filename)) notify(`${meta.title} indirildi`)
+    else warn('Tarayıcı indirmeyi başlatmadı', { description: 'Yeniden dene.' })
   }
 
-  async function removeOne(key: string) {
-    await remove(key)
-    void reload()
+  async function removeOne(meta: DeviceFileMeta) {
+    if (current?.key === meta.key) stop()
+    await remove(meta.key)
   }
 
   async function clearAll() {
+    const yes = await confirm({
+      title: 'Bu tarayıcıdaki tüm parçalar silinsin mi?',
+      description: 'İndirilenler klasöründeki dosyalar yerinde kalır.',
+      action: 'Tümünü sil',
+    })
+    if (!yes) return
+    stop()
     await clear()
-    setConfirmClear(false)
-    setNotice('Bu sitenin tarayıcı arşivi temizlendi.')
-    void reload()
+    notify('Bu tarayıcıdaki arşiv temizlendi')
   }
 
+  const needle = filter.trim().toLocaleLowerCase('tr')
+  const shown = files?.filter((f) => !needle || `${f.title} ${f.artist} ${f.album ?? ''}`.toLocaleLowerCase('tr').includes(needle))
+  const bytes = files?.reduce((sum, f) => sum + (f.bytes || 0), 0) ?? 0
+
   return (
-    <div className="pub-main">
-      <div className="pub-device-head">
-        <div>
-          <h1>Bu cihazda</h1>
-          <p className="sub">
-            Bu tarayıcı profilinde saklanan dosyalar. Yalnızca bu profil ve bu site
-            adresiyle görünür; temizlemek İndirilenler klasörünüze dokunmaz.
-          </p>
-        </div>
+    <>
+      <div className="page-title">
+        <h1>Bu cihazda</h1>
+        <span className="spacer" />
         {files && files.length > 0 && (
-          <div className="row" style={{ gap: 'var(--s-2)' }}>
-            <span className="small faint" style={{ fontVariantNumeric: 'tabular-nums' }}>
-              {totals.files} dosya · {formatBytes(totals.bytes)}
-            </span>
-            {confirmClear ? (
-              <>
-                <button className="pub-btn danger" onClick={() => void clearAll()}>
-                  Onayla
-                </button>
-                <button className="pub-btn quiet" onClick={() => setConfirmClear(false)}>
-                  Vazgeç
-                </button>
-              </>
-            ) : (
-              <button className="pub-btn" onClick={() => setConfirmClear(true)}>
-                Arşivi temizle
-              </button>
-            )}
-          </div>
+          <Button variant="glass" icon={<IconTrash />} onClick={() => void clearAll()}>
+            Arşivi temizle
+          </Button>
         )}
       </div>
 
-      {notice && (
-        <div className="pub-error is-ok" role="status" style={{ marginBottom: 'var(--s-4)' }}>
-          <span>{notice}</span>
-        </div>
-      )}
-      {error && (
-        <div className="pub-error" role="alert" style={{ marginBottom: 'var(--s-4)' }}>
-          <IconAlert size={16} />
-          <span>{error}</span>
-        </div>
-      )}
-
-      {files === null && (
-        <div className="pub-empty" aria-busy="true">
-          <span className="small">Yükleniyor…</span>
-        </div>
-      )}
+      {error && <ErrorBanner message={error} />}
+      {files === null && <TrackListSkeleton rows={4} />}
 
       {files && files.length === 0 && !error && (
-        <div className="pub-empty">
-          <IconInbox size={26} />
-          <strong>Bu tarayıcıda kayıtlı parça yok.</strong>
-          <p className="small">İndirdiğiniz dosyalar burada görünecek.</p>
-          <Link className="pub-btn solid" to="/public">
-            Parça ara
-          </Link>
-        </div>
+        <Empty
+          title="Bu tarayıcıda kayıtlı parça yok"
+          hint="İndirdiğin parçaların bir kopyası burada durur; internetsiz dinler, sunucuya gitmeden yeniden kaydedersin."
+          action={
+            <Button variant="primary" asChild>
+              <Link to={home}>Parça ara</Link>
+            </Button>
+          }
+        />
       )}
 
-      {files && files.length > 0 && (
-        <div className="pub-queue">
-          {files.map((f) => (
-            <div className="pub-item" key={f.key}>
-              <Cover title={f.title} />
-              <div className="meta">
-                <span className="title">{f.title}</span>
-                <span className="sub">
-                  {f.artist}
-                  {f.format ? ` · ${f.format}` : ''} · {formatBytes(f.bytes)}
-                </span>
-                <span className="sub">{relativeTime(f.savedAt)}</span>
-              </div>
-              <div className="actions">
-                <button className="pub-btn solid" onClick={() => void exportOne(f)}>
-                  <IconDownload size={15} />
-                  Cihazdan indir
-                </button>
-                <button className="pub-btn quiet" onClick={() => void removeOne(f.key)}>
-                  Kaldır
-                </button>
-              </div>
+      {files && shown && files.length > 0 && (
+        <div className="stack">
+          <div className="row-between">
+            <div className="shelf-space" style={{ flex: 1 }}>
+              <span className="small muted">
+                {files.length} dosya · {formatBytes(bytes)}
+                {room ? ` · tarayıcının ayırdığı ${formatBytes(room.quota)} içinde` : ''}
+              </span>
+              {room && (
+                <div className="meter" aria-hidden="true">
+                  <span style={{ width: `${Math.min(100, Math.max(1, (room.used / room.quota) * 100))}%` }} />
+                </div>
+              )}
             </div>
-          ))}
+            {files.length > 5 && (
+              <input type="search" className="compact" value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Bu cihazda ara" aria-label="Bu cihazda ara" />
+            )}
+          </div>
+
+          <div className="arrive">
+            {shown.map((f) => {
+              const isCurrent = current?.key === f.key
+              return (
+                <div className={`pub-item ${isCurrent ? 'is-current' : ''}`} key={f.key}>
+                  <button
+                    type="button"
+                    className="cover-play"
+                    aria-label={isCurrent && playing ? `${f.title}: duraklat` : `${f.title}: çal`}
+                    onClick={() => toggle(f)}
+                  >
+                    <Cover title={f.title} />
+                    <span className="glyph">{isCurrent ? <Equalizer paused={!playing} /> : <IconPlay size={20} />}</span>
+                  </button>
+                  <div className="meta">
+                    <span className="title">{f.title}</span>
+                    <span className="sub">{[f.artist, f.format, formatBytes(f.bytes), relativeTime(f.savedAt)].filter(Boolean).join(' · ')}</span>
+                  </div>
+                  <div className="actions">
+                    <Button icon={<IconDownload size={16} />} aria-label="Cihazdan indir" title="Cihazdan indir" onClick={() => void exportOne(f)}>
+                      <span className="label">Cihazdan indir</span>
+                    </Button>
+                    <Button variant="ghost" iconOnly icon={<IconTrash size={18} />} aria-label="Kaldır" title="Kaldır" onClick={() => void removeOne(f)} />
+                  </div>
+                </div>
+              )
+            })}
+            {shown.length === 0 && <Empty title="Eşleşen parça yok" icon="info" />}
+          </div>
+          <p className="small faint">Yalnızca bu tarayıcıda ve bu adreste görünür. Bu tarayıcıyı kullanan herkes açabilir.</p>
         </div>
       )}
-    </div>
+    </>
   )
 }

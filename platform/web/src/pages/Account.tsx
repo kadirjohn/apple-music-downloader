@@ -1,66 +1,89 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { ApiError } from '../api/client'
 import { authApi, requestsApi } from '../api/endpoints'
 import { useAuth } from '../auth/AuthContext'
-import { ErrorBanner, modeLabel } from '../components/ui'
+import { Button } from '../components/Button'
+import { notify } from '../components/notify'
+import { Toggle } from '../components/Toggle'
+import { ErrorBanner, Stat, modeLabel, roleLabel } from '../components/ui'
+import { useDownloads } from '../downloads/DownloadsProvider'
+
+type Limits = Awaited<ReturnType<typeof requestsApi.myLimits>>
 
 export function Account() {
   const { user } = useAuth()
-  const [limits, setLimits] = useState<{ daily_request_limit: number; max_active_requests: number; max_batch_tracks: number; active_requests: number } | null>(null)
+  const { keep, setKeep } = useDownloads()
+  const [limits, setLimits] = useState<Limits | null>(null)
   const [current, setCurrent] = useState('')
   const [next, setNext] = useState('')
-  const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
 
   useEffect(() => {
     requestsApi.myLimits().then(setLimits).catch(() => setLimits(null))
   }, [])
 
-  async function changePassword(e: React.FormEvent) {
+  async function changePassword(e: FormEvent) {
     e.preventDefault()
     setError('')
-    setNotice('')
+    setBusy(true)
     try {
       await authApi.changePassword(current, next)
-      setNotice('Parola güncellendi; diğer oturumlar kapatıldı.')
+      notify('Parola güncellendi', { description: 'Diğer cihazlardaki oturumlar kapatıldı.' })
       setCurrent('')
       setNext('')
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Parola değiştirilemedi.')
+    } finally {
+      setBusy(false)
     }
   }
 
+  if (!user) return null
   return (
-    <div className="stack">
-      <h1>Hesap</h1>
-      <div className="card">
-        <p>
-          <strong>{user?.username}</strong> · <span className="muted">{user?.role}</span>
-        </p>
-        <p className="small muted">Kullanılabilir teslim yöntemleri: {user?.allowed_modes.map(modeLabel).join(', ') || '—'}</p>
-        {limits && (
-          <p className="small muted">
-            Günlük talep limiti: {limits.daily_request_limit} · Eşzamanlı: {limits.max_active_requests} · Aktif:{' '}
-            {limits.active_requests}
-          </p>
-        )}
+    <>
+      <div className="page-title">
+        <h1>{user.username}</h1>
+        <span className="badge">{roleLabel(user.role)}</span>
       </div>
-      <form className="card stack" onSubmit={changePassword}>
-        <h2>Parola değiştir</h2>
-        {error && <ErrorBanner message={error} />}
-        {notice && <div className="banner info">{notice}</div>}
-        <div>
-          <label htmlFor="c">Mevcut parola</label>
-          <input id="c" type="password" value={current} onChange={(e) => setCurrent(e.target.value)} style={{ width: '100%' }} />
+      <div className="stack">
+        {limits && (
+          <div className="stat-grid">
+            <Stat label="Açık talep" value={`${limits.active_requests} / ${limits.max_active_requests}`} />
+            <Stat label="Günlük talep hakkı" value={limits.daily_request_limit} />
+            <Stat label="Teslim yöntemleri" value={user.allowed_modes.length} hint={user.allowed_modes.map(modeLabel).join(', ') || 'Tanımlı yöntem yok'} />
+          </div>
+        )}
+
+        <div className="card toggle-row">
+          <Toggle
+            label="İndirdiklerimi bu tarayıcıda da sakla"
+            description="Kopyalar “Bu cihazda” sayfasında durur. Bu tarayıcıyı kullanan herkes görebilir."
+            checked={keep}
+            onChange={setKeep}
+          />
         </div>
-        <div>
-          <label htmlFor="n">Yeni parola</label>
-          <input id="n" type="password" value={next} onChange={(e) => setNext(e.target.value)} style={{ width: '100%' }} />
-        </div>
-        <button className="primary" disabled={current.length < 1 || next.length < 8}>
-          Güncelle
-        </button>
-      </form>
-    </div>
+
+        <form className="card stack" onSubmit={(e) => void changePassword(e)} style={{ maxWidth: 460 }}>
+          <h2>Parola değiştir</h2>
+          {error && <ErrorBanner message={error} />}
+          <input type="text" autoComplete="username" value={user.username} readOnly hidden />
+          <div>
+            <label htmlFor="c">Mevcut parola</label>
+            <input id="c" type="password" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} />
+          </div>
+          <div>
+            <label htmlFor="n">Yeni parola</label>
+            <input id="n" type="password" autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} aria-describedby="n-hint" />
+            <div id="n-hint" className="xs faint" style={{ marginTop: 'var(--s-1)' }}>
+              En az 8 karakter.
+            </div>
+          </div>
+          <Button variant="primary" type="submit" busy={busy} disabled={busy || !current || next.length < 8}>
+            Güncelle
+          </Button>
+        </form>
+      </div>
+    </>
   )
 }

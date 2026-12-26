@@ -65,7 +65,7 @@ test('an operator can edit a user quota and it survives a reload', async ({ page
 
   await page.reload()
   const row = page.locator('tr', { hasText: USER })
-  await expect(row.getByText('günlük 123 · aktif 9 · batch 13')).toBeVisible()
+  await expect(row.getByText('günlük 123 · aktif 9 · toplu 13')).toBeVisible()
 })
 
 test('an operator can add a track and grant it rights', async ({ page }) => {
@@ -108,8 +108,10 @@ test('the admin request list shows every request', async ({ page }) => {
   const result = page.locator('a.track-row').first()
   await expect(result).toBeVisible()
   await result.click()
-  await page.getByRole('button', { name: 'Talebi oluştur' }).click()
-  await expect(page.getByText('Talep oluşturuldu')).toBeVisible()
+  await Promise.all([
+    page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith('/requests') && r.ok()),
+    page.getByRole('main').getByRole('button', { name: 'İndir', exact: true }).click(),
+  ])
 
   await page.goto('/admin/requests')
   await expect(page.getByRole('heading', { name: 'Talepler' })).toBeVisible()
@@ -120,5 +122,5 @@ test('the admin request list shows every request', async ({ page }) => {
   expect((payload as { total: number }).total).toBeGreaterThan(0)
   // The table itself must render at least one row, not just the API.
   await expect(page.locator('tbody tr')).not.toHaveCount(0)
-  await expect(page.getByText('Talep yok.')).toHaveCount(0)
+  await expect(page.getByText('Talep yok')).toHaveCount(0)
 })

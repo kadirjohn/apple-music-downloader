@@ -52,7 +52,7 @@ type FallbackService struct {
 
 // EventWriter appends a user-visible event (implemented by internal/events).
 type EventWriter interface {
-	Append(ctx context.Context, tx *sql.Tx, ev domain.Event) error
+	Append(ctx context.Context, tx *sql.Tx, ev domain.Event) (int64, error)
 }
 
 // Fallback is one decision to record and act on.
@@ -125,7 +125,7 @@ func (s *FallbackService) appendEvent(ctx context.Context, tx *sql.Tx, fb Fallba
 		return
 	}
 	payload := `{"request_id":"` + string(fb.Request.ID) + `","reason":"` + string(fb.Reason) + `"}`
-	_ = s.Events.Append(ctx, tx, domain.Event{
+	_, _ = s.Events.Append(ctx, tx, domain.Event{
 		EventType: eventType, EntityKind: "request", EntityID: string(fb.Request.ID),
 		AudienceScope: "user:" + string(fb.Request.UserID), PayloadJSON: payload,
 		CreatedAt: s.Now(),

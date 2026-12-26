@@ -798,6 +798,16 @@ paths:
         "401": { description: "Guest session expired" }
         "403": { description: "Guest access disabled or CSRF mismatch" }
         "429": { description: "Search is rate limited" }
+  "/guest/tracks/{track_id}":
+    get:
+      summary: "Read one guest-visible track, for a shared link"
+      security:
+        - guest: []
+      responses:
+        "200": { description: "The same shape as one search result" }
+        "403": { description: "Guest access is disabled" }
+        "404": { description: "Unknown or not open to guests (never distinguished)" }
+        "429": { description: "Shares the search rate limit" }
   "/guest/requests":
     post:
       summary: "Admit one guest request (Idempotency-Key required)"

@@ -439,7 +439,8 @@ func (e *Env) SetMaintenance(t *testing.T, mode domain.MaintenanceMode) {
 			`{"mode":"`+string(st.Mode)+`"}`)
 		ev.AudienceScope = "public"
 		if err := e.DB.Tx(ctx, func(tx *sql.Tx) error {
-			_, err := e.Events.Record(ctx, tx, ev)
+			var err error
+			ev, err = e.Events.Record(ctx, tx, ev)
 			return err
 		}); err == nil {
 			e.Events.PublishAll(events.Pending{ev})

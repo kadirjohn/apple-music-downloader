@@ -62,6 +62,7 @@ export const api = {
   post: <T>(p: string, body?: unknown, headers?: Record<string, string>) => request<T>('POST', p, body, headers),
   put: <T>(p: string, body?: unknown) => request<T>('PUT', p, body),
   patch: <T>(p: string, body?: unknown) => request<T>('PATCH', p, body),
+  delete: <T>(p: string, body?: unknown) => request<T>('DELETE', p, body),
   // upload sends multipart/form-data. The body is a FormData built by the caller, so the
   // browser streams the file and never holds a JSON-encoded copy in memory.
   upload: async <T>(p: string, form: FormData, onProgress?: (fraction: number) => void): Promise<T> => {

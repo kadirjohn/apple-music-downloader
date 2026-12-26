@@ -1,6 +1,7 @@
 // Endpoint wrappers grouped by surface. Kept thin: the client owns transport, the
 // pages own presentation.
 import { api, type DownloadGrant, type MeResponse, type RequestList, type RequestSnapshot, type SearchResponse, type StatusResponse, type TrackDetail } from './client'
+import type { LiveSearchResponse, RecognizeResponse } from './guest'
 
 export interface InvitePreview {
   role: string
@@ -26,6 +27,12 @@ export const authApi = {
 
 export const catalogApi = {
   search: (q: string, limit = 25) => api.get<SearchResponse>(`/catalog/search?q=${encodeURIComponent(q)}&limit=${limit}`),
+  suggestions: async (q: string) => {
+    const res = await api.get<{ suggestions?: string[] }>(`/catalog/suggestions?q=${encodeURIComponent(q)}`)
+    return res.suggestions ?? []
+  },
+  liveSearch: (q: string, limit = 12) => api.get<LiveSearchResponse>(`/catalog/live-search?q=${encodeURIComponent(q)}&limit=${limit}`),
+  recognize: (pcmB64: string) => api.post<RecognizeResponse>('/catalog/recognize', { pcm_b64: pcmB64 }),
   track: (id: string) => api.get<TrackDetail>(`/catalog/tracks/${encodeURIComponent(id)}`),
   resolve: (input: string) => api.post<{ kind: string; track_id?: string; unmapped?: boolean; message?: string }>('/catalog/resolve', { input }),
 }
@@ -174,6 +181,36 @@ export const adminApi = {
   storeProfiles: (sourceID = '') => api.get<{ profiles: { profile_id: string; display_name: string; enabled: boolean; expected_container: string }[] }>(
     `/admin/profiles${sourceID ? `?source_id=${encodeURIComponent(sourceID)}` : ''}`,
   ),
+  alacRepair: () =>
+    api.get<{
+      enabled: boolean
+      url: string
+      albums: { items?: { id: string; name: string; artist_name: string; release_date?: string; track_count?: number; state?: string; artwork?: { url?: string } }[] }
+    }>('/admin/engine/alac-repair'),
+  putAlacRepair: (enabled: boolean, url: string) => api.put<{ enabled: boolean; url: string }>('/admin/engine/alac-repair', { enabled, url }),
+  repairAlacRecord: (kind: 'albums' | 'playlists', id: string, songId?: string) =>
+    api.post<Record<string, unknown>>(`/admin/engine/library/${kind}/${encodeURIComponent(id)}/repair-alac`, songId ? { song_id: songId } : {}),
+  cloudAccounts: () =>
+    api.get<{ accounts: { id: string; name: string; region: string; enabled: boolean; apple_library: boolean; state: string; needs_login: boolean; default: boolean }[] }>(
+      '/admin/cloud/accounts',
+    ),
+  cloudTracks: (accountId: string, uploadedOnly = false) =>
+    api.get<{ tracks?: Record<string, unknown>[]; items?: Record<string, unknown>[] }>(
+      `/admin/cloud/tracks?account_id=${encodeURIComponent(accountId)}${uploadedOnly ? '&uploaded_only=true' : ''}`,
+    ),
+  cloudEditTracks: (body: Record<string, unknown>) => api.patch<Record<string, unknown>>('/admin/cloud/tracks', body),
+  cloudDeleteTracks: (body: Record<string, unknown>) => api.delete<Record<string, unknown>>('/admin/cloud/tracks', body),
+  cloudUploadFile: (form: FormData, onProgress?: (fraction: number) => void) =>
+    api.upload<Record<string, unknown>>('/admin/cloud/uploads/file', form, onProgress),
+  cloudTransferPreview: (body: Record<string, unknown>) => api.post<Record<string, unknown>>('/admin/cloud/transfers/preview', body),
+  cloudStartTransfer: (body: Record<string, unknown>) => api.post<Record<string, unknown>>('/admin/cloud/transfers', body),
+  cloudJobs: (accountId?: string) =>
+    api.get<{ jobs?: Record<string, unknown>[]; items?: Record<string, unknown>[] }>(
+      `/admin/cloud/jobs${accountId ? `?account_id=${encodeURIComponent(accountId)}` : ''}`,
+    ),
+  cloudCancelJob: (jobId: string) => api.post<Record<string, unknown>>(`/admin/cloud/jobs/${encodeURIComponent(jobId)}/cancel`),
+  cloudRetryJob: (jobId: string) => api.post<Record<string, unknown>>(`/admin/cloud/jobs/${encodeURIComponent(jobId)}/retry`),
+  cloudDeleteJob: (jobId: string) => api.delete<void>(`/admin/cloud/jobs/${encodeURIComponent(jobId)}`),
 }
 
 export interface IngestResult {

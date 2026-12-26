@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kadirjohn/amdl-platform/internal/amdlengine"
 	"github.com/kadirjohn/amdl-platform/internal/artwork"
 	"github.com/kadirjohn/amdl-platform/internal/auth"
 	"github.com/kadirjohn/amdl-platform/internal/backup"
@@ -48,6 +49,7 @@ type Server struct {
 	Staging       *ephemeral.Store
 	Ingest        *ingest.Service
 	AMDL          *amdl.Client
+	Engine        *amdlengine.Client
 	Log           *slog.Logger
 	Now           func() time.Time
 	WebDir        string
@@ -184,6 +186,7 @@ func (s *Server) Handler() http.Handler {
 	s.telegramRoutes(mux)
 	s.remoteRoutes(mux)
 	s.deliveryRoutes(mux)
+	s.featureRoutes(mux)
 
 	// SPA + static.
 	mux.Handle("/", s.spaHandler())

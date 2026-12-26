@@ -172,10 +172,6 @@ a[data-glass-host] {
 .amdl-brand .amdl-wing {
   transform-origin: 262px 146px;
 }
-.amdl-brand .amdl-bar {
-  transform-origin: 316px 190px;
-  transition: transform 280ms var(--ease);
-}
 .amdl-brand.is-animated .amdl-disc {
   animation: amdl-disc-in 620ms cubic-bezier(0.22, 1, 0.36, 1) 40ms backwards;
 }
@@ -187,13 +183,6 @@ a[data-glass-host] {
 }
 .amdl-brand.is-animated .amdl-wing {
   animation: amdl-wing-in 560ms cubic-bezier(0.22, 1, 0.36, 1) 240ms backwards;
-}
-.amdl-brand.is-animated .amdl-bar {
-  animation: amdl-bar-in 520ms cubic-bezier(0.22, 1, 0.36, 1) 340ms backwards;
-}
-.brand:hover .amdl-bar,
-.hero-sleeves:hover .amdl-bar {
-  transform: translate(8px, -2.5px);
 }
 .brand:hover .amdl-core,
 .hero-sleeves:hover .amdl-core {
@@ -221,12 +210,6 @@ a[data-glass-host] {
   from {
     opacity: 0;
     transform: translate(-20px, 8px) scale(0.92);
-  }
-}
-@keyframes amdl-bar-in {
-  from {
-    opacity: 0;
-    transform: translate(-26px, 8px) scaleX(0.65);
   }
 }
 

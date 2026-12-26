@@ -1,12 +1,15 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { ApiError, type RequestSnapshot, type SearchResult } from '../api/client'
 import { catalogApi, requestsApi } from '../api/endpoints'
+import type { LiveCatalogSong } from '../api/guest'
 import { useRequestsChanged } from '../api/live'
 import { Button } from '../components/Button'
 import { revealSiteBrand, useHomeResetSignal } from '../components/brandSession'
 import { Cover, Equalizer } from '../components/Cover'
-import { IconSearch } from '../components/icons'
+import { IconMic, IconSearch } from '../components/icons'
+import { RecognizePanel, traitBadges } from '../components/RecognizePanel'
+import { SearchSuggestions } from '../components/SearchSuggestions'
 import { Empty, ErrorBanner, StateBadge, TrackListSkeleton, clockDuration, roughly, tagLabel } from '../components/ui'
 import type { Wanted } from '../downloads/backends'
 import { QuickDownload, levelOf } from '../downloads/DownloadButton'
@@ -58,6 +61,12 @@ export function Search() {
     setParams({}, { replace: true })
   }, [homeReset, setParams])
   const [results, setResults] = useState<SearchResult[] | null>(null)
+  const [liveResults, setLiveResults] = useState<LiveCatalogSong[]>([])
+  const [suggestions, setSuggestions] = useState<string[]>([])
+  const [suggestIdx, setSuggestIdx] = useState(-1)
+  const [focused, setFocused] = useState(false)
+  const [recognizeOpen, setRecognizeOpen] = useState(false)
+  const [importingUrl, setImportingUrl] = useState<string | null>(null)
   const [searching, setSearching] = useState(false)
   const [error, setError] = useState('')
   const inputRef = useRef<HTMLInputElement>(null)
@@ -69,18 +78,52 @@ export function Search() {
   }, [])
 
   useEffect(() => {
+    const trimmed = query.trim()
+    if (!focused || trimmed.length < 2 || /^(https?:\/\/|trk_)/.test(trimmed)) {
+      setSuggestions([])
+      setSuggestIdx(-1)
+      return
+    }
+    let cancelled = false
+    const timer = window.setTimeout(() => {
+      catalogApi
+        .suggestions(trimmed)
+        .then((items) => {
+          if (!cancelled) {
+            setSuggestions(items)
+            setSuggestIdx(-1)
+          }
+        })
+        .catch(() => {
+          if (!cancelled) setSuggestions([])
+        })
+    }, 180)
+    return () => {
+      cancelled = true
+      window.clearTimeout(timer)
+    }
+  }, [query, focused])
+
+  useEffect(() => {
     setQuery(q)
     setError('')
+    setSuggestions([])
     if (!q) {
       setResults(null)
+      setLiveResults([])
       return
     }
     let left = false
     setSearching(true)
-    catalogApi
-      .search(q)
-      .then((res) => {
-        if (!left) setResults(res.results)
+    Promise.all([
+      catalogApi.search(q),
+      catalogApi.liveSearch(q).catch(() => null),
+    ])
+      .then(([res, live]) => {
+        if (left) return
+        setResults(res.results)
+        const localKeys = new Set(res.results.map((r) => `${r.title.toLowerCase()}|${r.artist.toLowerCase()}`))
+        setLiveResults((live?.results ?? []).filter((s) => !localKeys.has(`${s.title.toLowerCase()}|${s.artist.toLowerCase()}`)))
       })
       .catch((err: unknown) => {
         if (!left) setError(err instanceof ApiError ? err.message : 'Arama başarısız oldu.')
@@ -93,6 +136,44 @@ export function Search() {
       setSearching(false)
     }
   }, [q])
+
+  async function openCatalogSong(song: LiveCatalogSong) {
+    setImportingUrl(song.url)
+    setError('')
+    try {
+      const res = await catalogApi.resolve(song.url)
+      if (res.track_id) navigate(`/tracks/${res.track_id}`)
+      else setError(res.message ?? 'Bu parça açılamadı.')
+    } catch {
+      setError('Parça çözümlenemedi.')
+    } finally {
+      setImportingUrl(null)
+    }
+  }
+
+  function pickSuggestion(term: string) {
+    setQuery(term)
+    setSuggestions([])
+    setSuggestIdx(-1)
+    void revealSiteBrand().then(() => setParams({ q: term }))
+  }
+
+  function onInputKeyDown(e: KeyboardEvent<HTMLInputElement>) {
+    if (suggestions.length === 0) return
+    if (e.key === 'ArrowDown') {
+      e.preventDefault()
+      setSuggestIdx((i) => (i + 1) % suggestions.length)
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault()
+      setSuggestIdx((i) => (i <= 0 ? suggestions.length - 1 : i - 1))
+    } else if (e.key === 'Enter' && suggestIdx >= 0 && suggestions[suggestIdx]) {
+      e.preventDefault()
+      pickSuggestion(suggestions[suggestIdx])
+    } else if (e.key === 'Escape') {
+      setSuggestions([])
+      setSuggestIdx(-1)
+    }
+  }
 
   async function submit(e: FormEvent) {
     e.preventDefault()
@@ -124,28 +205,53 @@ export function Search() {
     <div className="stack">
       <h1>Ara</h1>
 
-      <form className="search-bar" role="search" onSubmit={(e) => void submit(e)}>
-        <span className="glyph">{searching ? <Equalizer /> : <IconSearch size={20} />}</span>
-        <input
-          ref={inputRef}
-          type="search"
-          enterKeyHint="search"
-          placeholder={phone ? 'Parça ya da bağlantı' : 'Parça, sanatçı, bağlantı, ISRC ya da #etiket'}
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          aria-label="Arama"
-          autoComplete="off"
-          autoCapitalize="none"
-          spellCheck={false}
+      <div className="search-wrap">
+        <form className="search-bar" role="search" onSubmit={(e) => void submit(e)}>
+          <span className="glyph">{searching ? <Equalizer /> : <IconSearch size={20} />}</span>
+          <input
+            ref={inputRef}
+            type="search"
+            enterKeyHint="search"
+            placeholder={phone ? 'Parça ya da bağlantı' : 'Parça, sanatçı, söz, bağlantı, ISRC ya da #etiket'}
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onFocus={() => setFocused(true)}
+            onBlur={() => setFocused(false)}
+            onKeyDown={onInputKeyDown}
+            aria-label="Arama"
+            autoComplete="off"
+            autoCapitalize="none"
+            spellCheck={false}
+          />
+          <Button
+            variant="ghost"
+            iconOnly
+            icon={<IconMic size={18} />}
+            aria-label="Şarkı tanı (Shazam)"
+            title="Şarkı tanı (Shazam)"
+            onClick={() => {
+              void revealSiteBrand()
+              setRecognizeOpen((v) => !v)
+            }}
+          />
+          <Button variant="primary" size="lg" type="submit" disabled={!query.trim() || searching}>
+            Ara
+          </Button>
+        </form>
+        {focused && <SearchSuggestions items={suggestions} activeIndex={suggestIdx} onPick={pickSuggestion} />}
+      </div>
+
+      {recognizeOpen && (
+        <RecognizePanel
+          recognize={(pcm) => catalogApi.recognize(pcm)}
+          onSelectSong={(song) => void openCatalogSong(song)}
+          onClose={() => setRecognizeOpen(false)}
         />
-        <Button variant="primary" size="lg" type="submit" disabled={!query.trim() || searching}>
-          Ara
-        </Button>
-      </form>
+      )}
 
       {error && <ErrorBanner message={error} />}
 
-      {!q && (
+      {!q && !recognizeOpen && (
         <>
           <div className="chips" role="group" aria-label="Öneriler">
             {SUGGESTIONS.map((s) => (
@@ -158,21 +264,54 @@ export function Search() {
         </>
       )}
 
-      {q && searching && !results && <TrackListSkeleton rows={5} />}
+      {q && searching && !results && liveResults.length === 0 && <TrackListSkeleton rows={5} />}
 
-      {q && results && results.length === 0 && !searching && !error && (
-        <Empty title="Sonuç bulunamadı" hint="Farklı bir ad deneyin ya da parçanın Apple Music bağlantısını yapıştırın." />
+      {q && results && results.length === 0 && liveResults.length === 0 && !searching && !error && (
+        <Empty title="Sonuç bulunamadı" hint="Farklı bir ad deneyin, şarkı dinletin ya da parçanın Apple Music bağlantısını yapıştırın." />
       )}
 
-      {q && results && results.length > 0 && (
+      {q && results && (results.length > 0 || liveResults.length > 0) && (
         <section aria-busy={searching}>
           <p className="section-title">
-            “{q}” için {results.length} sonuç
+            “{q}” için {results.length + liveResults.length} sonuç
           </p>
           <div className="arrive">
             {results.map((r) => (
               <Result key={r.track_id} track={r} />
             ))}
+            {liveResults.map((s) => {
+              const traits = traitBadges(s)
+              const busy = importingUrl === s.url
+              return (
+                <button
+                  key={`am-${s.apple_id}`}
+                  type="button"
+                  className="pub-result"
+                  disabled={busy}
+                  onClick={() => void openCatalogSong(s)}
+                >
+                  <Cover title={s.title} src={s.artwork_url} />
+                  <span className="meta">
+                    <span className="title">{s.title}</span>
+                    <span className="sub">
+                      {s.artist}
+                      {s.album ? ` · ${s.album}` : ''}
+                    </span>
+                    {s.lyric_snippet && <span className="lyric-hint">♪ “{s.lyric_snippet}”</span>}
+                    {traits.length > 0 && (
+                      <span className="live-traits">
+                        {traits.map((b) => (
+                          <span key={b} className="trait-pill">{b}</span>
+                        ))}
+                      </span>
+                    )}
+                  </span>
+                  <span className="tail">
+                    {busy ? <span className="small muted">Hazırlanıyor…</span> : s.duration_ms ? <span>{clockDuration(s.duration_ms)}</span> : null}
+                  </span>
+                </button>
+              )
+            })}
           </div>
         </section>
       )}

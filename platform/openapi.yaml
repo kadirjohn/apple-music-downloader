@@ -1097,6 +1097,140 @@ paths:
         "200": { description: "OK" }
         "401": { description: "No valid session" }
         "403": { description: "Permission, rights or CSRF refusal" }
+  "/guest/suggestions":
+    get:
+      summary: "Apple Music catalog autocomplete suggestions for guests"
+      security: []
+      responses:
+        "200": { description: "OK" }
+  "/guest/live-search":
+    post:
+      summary: "Live Apple Music catalog search for guests"
+      security: []
+      responses:
+        "200": { description: "OK" }
+  "/guest/recognize":
+    post:
+      summary: "Shazam audio clip recognition for guests"
+      security: []
+      responses:
+        "200": { description: "OK" }
+  "/catalog/suggestions":
+    get:
+      summary: "Apple Music catalog autocomplete suggestions for members"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+  "/catalog/live-search":
+    get:
+      summary: "Live Apple Music catalog search for members"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+  "/catalog/recognize":
+    post:
+      summary: "Shazam audio clip recognition for members"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+  "/admin/engine/alac-repair":
+    get:
+      summary: "Read remote v2 ALAC repair settings and engine albums"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+    put:
+      summary: "Update remote v2 ALAC repair settings on the engine"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+  "/admin/engine/library/{kind}/{id}/repair-alac":
+    post:
+      summary: "Trigger remote v2 ALAC repair on an engine album or playlist"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+  "/admin/cloud/accounts":
+    get:
+      summary: "List Apple Music accounts configured on the engine"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+  "/admin/cloud/tracks":
+    get:
+      summary: "List Apple Music Cloud Library tracks"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+    patch:
+      summary: "Edit Cloud Library track metadata"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+    delete:
+      summary: "Delete Cloud Library tracks"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+  "/admin/cloud/uploads/file":
+    post:
+      summary: "Upload a local audio file to Apple Music Cloud Library"
+      security:
+        - session: []
+      responses:
+        "202": { description: "Accepted" }
+  "/admin/cloud/transfers/preview":
+    post:
+      summary: "Preview a cross-region Cloud Library transfer"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+  "/admin/cloud/transfers":
+    post:
+      summary: "Start a cross-region Cloud Library transfer job"
+      security:
+        - session: []
+      responses:
+        "202": { description: "Accepted" }
+  "/admin/cloud/jobs":
+    get:
+      summary: "List Cloud Library upload and transfer jobs"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+  "/admin/cloud/jobs/{job_id}/cancel":
+    post:
+      summary: "Cancel an active Cloud Library job"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+  "/admin/cloud/jobs/{job_id}/retry":
+    post:
+      summary: "Retry a failed Cloud Library job"
+      security:
+        - session: []
+      responses:
+        "202": { description: "Accepted" }
+  "/admin/cloud/jobs/{job_id}":
+    delete:
+      summary: "Delete a finished Cloud Library job"
+      security:
+        - session: []
+      responses:
+        "204": { description: "No Content" }
 components:
   securitySchemes:
     session:

@@ -210,11 +210,18 @@ func (w *statusWriter) Flush() {
 	}
 }
 
-// limitBody caps the request body size for JSON endpoints.
+// limitBody caps the request body size per route.
 func limitBody(max int64) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			r.Body = http.MaxBytesReader(w, r.Body, max)
+			capBytes := max
+			switch r.URL.Path {
+			case "/api/platform/v1/admin/cloud/uploads/file":
+				capBytes = 256 << 20
+			case "/api/platform/v1/guest/recognize", "/api/platform/v1/catalog/recognize":
+				capBytes = 2 << 20
+			}
+			r.Body = http.MaxBytesReader(w, r.Body, capBytes)
 			next.ServeHTTP(w, r)
 		})
 	}
@@ -311,8 +318,8 @@ func securityHeaders(next http.Handler) http.Handler {
 		// media-src allows blob: so the page can play a file it already keeps in this
 		// browser; it opens no remote origin.
 		h.Set("Content-Security-Policy",
-			"default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; media-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
-		h.Set("Permissions-Policy", "geolocation=(), microphone=(), camera=()")
+			"default-src 'self'; img-src 'self' data: https://*.mzstatic.com; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; media-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+		h.Set("Permissions-Policy", "geolocation=(), microphone=(self), camera=()")
 		next.ServeHTTP(w, r)
 	})
 }

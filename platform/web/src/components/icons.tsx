@@ -258,6 +258,32 @@ export function IconLogout(p: IconProps) {
   )
 }
 
+export function IconMic(p: IconProps) {
+  return (
+    <Svg {...p}>
+      <rect x="9" y="3" width="6" height="11" rx="3" />
+      <path d="M5 10a7 7 0 0 0 14 0" />
+      <path d="M12 17v4M8 21h8" />
+    </Svg>
+  )
+}
+
+export function IconCloud(p: IconProps) {
+  return (
+    <Svg {...p}>
+      <path d="M17.5 19H7a4.5 4.5 0 0 1-.4-8.98A6 6 0 0 1 18.2 8.5a4 4 0 0 1-.7 10.5Z" />
+    </Svg>
+  )
+}
+
+export function IconSparkle(p: IconProps) {
+  return (
+    <Svg {...p}>
+      <path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3Z" />
+    </Svg>
+  )
+}
+
 export function IconChevronRight(p: IconProps) {
   return (
     <Svg {...p}>

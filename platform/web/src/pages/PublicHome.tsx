@@ -1,12 +1,14 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import { flushSync } from 'react-dom'
 import { Link, useSearchParams } from 'react-router-dom'
-import { GuestError, guestApi, guestMessage, type GuestTrack } from '../api/guest'
+import { GuestError, guestApi, guestMessage, type GuestTrack, type LiveCatalogSong } from '../api/guest'
 import { Button } from '../components/Button'
 import { BrandEmblem } from '../components/BrandMark'
 import { revealSiteBrand, useHomeResetSignal } from '../components/brandSession'
 import { Cover, Equalizer, setAmbience } from '../components/Cover'
-import { IconAlert, IconCheck, IconPaste, IconSearch } from '../components/icons'
+import { IconAlert, IconCheck, IconMic, IconPaste, IconSearch } from '../components/icons'
+import { RecognizePanel, traitBadges } from '../components/RecognizePanel'
+import { SearchSuggestions } from '../components/SearchSuggestions'
 import { transition } from '../components/theme'
 import { Empty, TrackListSkeleton, clockDuration } from '../components/ui'
 import { levelOf } from '../downloads/DownloadButton'
@@ -17,6 +19,12 @@ export function PublicHome() {
   const [params, setParams] = useSearchParams()
   const [query, setQuery] = useState(params.get('q') ?? '')
   const [results, setResults] = useState<GuestTrack[] | null>(null)
+  const [liveResults, setLiveResults] = useState<LiveCatalogSong[]>([])
+  const [importingUrl, setImportingUrl] = useState<string | null>(null)
+  const [suggestions, setSuggestions] = useState<string[]>([])
+  const [suggestIdx, setSuggestIdx] = useState(-1)
+  const [focused, setFocused] = useState(false)
+  const [recognizeOpen, setRecognizeOpen] = useState(false)
   const [searching, setSearching] = useState(false)
   const [error, setError] = useState('')
   const [selected, setSelected] = useState<string | null>(null)
@@ -34,24 +42,57 @@ export function PublicHome() {
     abortRef.current?.abort()
     setQuery('')
     setResults(null)
+    setLiveResults([])
+    setSuggestions([])
+    setRecognizeOpen(false)
     setSelected(null)
     setError('')
     setSearching(false)
     setAmbience(null)
   }, [homeReset])
 
+  // Debounced Apple Music catalog autocomplete suggestions while typing non-URL queries.
+  useEffect(() => {
+    const trimmed = query.trim()
+    if (!focused || trimmed.length < 2 || /^https?:\/\//i.test(trimmed)) {
+      setSuggestions([])
+      setSuggestIdx(-1)
+      return
+    }
+    const controller = new AbortController()
+    const timer = window.setTimeout(() => {
+      guestApi
+        .suggestions(trimmed, controller.signal)
+        .then((items) => {
+          if (!controller.signal.aborted) {
+            setSuggestions(items)
+            setSuggestIdx(-1)
+          }
+        })
+        .catch(() => {
+          if (!controller.signal.aborted) setSuggestions([])
+        })
+    }, 180)
+    return () => {
+      window.clearTimeout(timer)
+      controller.abort()
+    }
+  }, [query, focused])
+
   const runSearch = useCallback(async (raw: string, waitForBrand?: Promise<void>) => {
     const q = raw.trim()
     if (!q) return
+    setSuggestions([])
+    setSuggestIdx(-1)
     abortRef.current?.abort()
     const controller = new AbortController()
     abortRef.current = controller
-    // Start the network search immediately in parallel, but let the first-search top-left
-    // bubble-split finish before collapsing the hero and revealing the music list.
+    const isUrl = /^https?:\/\//i.test(q)
+    // Start local search + live Apple Music catalog search in parallel; let first-search
+    // bubble-split finish before collapsing the hero and revealing results.
     const pending = guestApi.search(q, controller.signal)
-    // Suppress unhandledrejection if the fetch settles before waitForBrand finishes;
-    // the original rejection is still handled by `await pending` below.
     pending.catch(() => undefined)
+    const pendingLive = !isUrl ? guestApi.liveSearch(q, controller.signal).catch(() => null) : Promise.resolve(null)
     if (waitForBrand) {
       await waitForBrand
       if (controller.signal.aborted) return
@@ -59,11 +100,14 @@ export function PublicHome() {
     setSearching(true)
     setError('')
     try {
-      const res = await pending
+      const [res, live] = await Promise.all([pending, pendingLive])
       if (controller.signal.aborted) return
       setResults(res.results)
-      // A pasted link already says which song it is; asking for another press would be a
-      // wasted step.
+      const localKeys = new Set(res.results.map((r) => `${r.title.toLowerCase()}|${r.artist.toLowerCase()}`))
+      const filteredLive = (live?.results ?? []).filter(
+        (s) => !localKeys.has(`${s.title.toLowerCase()}|${s.artist.toLowerCase()}`),
+      )
+      setLiveResults(filteredLive)
       const only = res.query_kind !== 'text' && res.results.length === 1 ? res.results[0].track_id : null
       setSelected((prev) => only ?? (res.results.some((r) => r.track_id === prev) ? prev : null))
       if (res.message) setError(guestMessage(res.message))
@@ -73,6 +117,31 @@ export function PublicHome() {
       else setError(guestMessage(err instanceof GuestError ? err.code : 'network_error'))
     } finally {
       if (!controller.signal.aborted) setSearching(false)
+    }
+  }, [])
+
+  const openCatalogSong = useCallback(async (song: LiveCatalogSong) => {
+    setImportingUrl(song.url)
+    setError('')
+    try {
+      const res = await guestApi.search(song.url)
+      if (res.results.length > 0) {
+        const imported = res.results[0]
+        setResults((prev) => {
+          const list = prev ?? []
+          return list.some((t) => t.track_id === imported.track_id) ? list : [imported, ...list]
+        })
+        setLiveResults((prev) => prev.filter((s) => s.apple_id !== song.apple_id))
+        setRecognizeOpen(false)
+        setSelected(imported.track_id)
+      } else if (res.message) {
+        setError(guestMessage(res.message))
+      }
+    } catch (err) {
+      if (err instanceof GuestError && err.code === 'guest_disabled') setClosed(true)
+      else setError(guestMessage(err instanceof GuestError ? err.code : 'network_error'))
+    } finally {
+      setImportingUrl(null)
     }
   }, [])
 
@@ -123,46 +192,94 @@ export function PublicHome() {
     } else inputRef.current?.focus()
   }
 
+  function pickSuggestion(term: string) {
+    setQuery(term)
+    setSuggestions([])
+    setSuggestIdx(-1)
+    const wait = revealSiteBrand()
+    void runSearch(term, wait)
+  }
+
+  function onInputKeyDown(e: KeyboardEvent<HTMLInputElement>) {
+    if (suggestions.length === 0) return
+    if (e.key === 'ArrowDown') {
+      e.preventDefault()
+      setSuggestIdx((i) => (i + 1) % suggestions.length)
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault()
+      setSuggestIdx((i) => (i <= 0 ? suggestions.length - 1 : i - 1))
+    } else if (e.key === 'Enter' && suggestIdx >= 0 && suggestions[suggestIdx]) {
+      e.preventDefault()
+      pickSuggestion(suggestions[suggestIdx])
+    } else if (e.key === 'Escape') {
+      setSuggestions([])
+      setSuggestIdx(-1)
+    }
+  }
+
   if (closed || downloads.closed) return <GuestClosed />
 
   const isLink = /^https?:\/\//i.test(query.trim())
-  const searched = searching || results !== null || error !== ''
+  const totalCount = (results?.length ?? 0) + liveResults.length
+  const searched = searching || results !== null || liveResults.length > 0 || recognizeOpen || error !== ''
 
   return (
     <>
       <div className={`hero ${searched ? 'is-searching' : ''}`}>
         <div className="hero-copy">
-          {/* The heading stays while results are shown: a page that loses its title reads
-              like another site. */}
           <h1>Keep it offline</h1>
           {!searched && (
-            <p className="lede">Apple Music'ten bir şarkı bağlantısı yapıştır</p>
+            <p className="lede">Apple Music'te ara, bağlantı yapıştır ya da şarkı dinlet</p>
           )}
-          <form className={`search-bar ${isLink ? 'is-link' : ''}`} role="search" onSubmit={submit}>
-            <span className="glyph">{searching ? <Equalizer /> : <IconSearch size={20} />}</span>
-            <input
-              ref={inputRef}
-              type="search"
-              enterKeyHint="search"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Ara"
-              aria-label="Parça ara"
-              autoComplete="off"
-              autoCapitalize="none"
-              spellCheck={false}
-            />
-            {/* Only while the field is empty: on a phone its place belongs to what was typed. */}
-            {!query && (
-              <Button variant="ghost" iconOnly icon={<IconPaste size={18} />} aria-label="Panodan yapıştır" title="Panodan yapıştır" onClick={() => void paste()} />
-            )}
-            <Button variant="primary" size="lg" type="submit" disabled={!query.trim() || searching}>
-              Ara
-            </Button>
-          </form>
+          <div className="search-wrap">
+            <form className={`search-bar ${isLink ? 'is-link' : ''}`} role="search" onSubmit={submit}>
+              <span className="glyph">{searching ? <Equalizer /> : <IconSearch size={20} />}</span>
+              <input
+                ref={inputRef}
+                type="search"
+                enterKeyHint="search"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                onFocus={() => setFocused(true)}
+                onBlur={() => setFocused(false)}
+                onKeyDown={onInputKeyDown}
+                placeholder="Parça, sanatçı, söz ya da bağlantı"
+                aria-label="Parça ara"
+                autoComplete="off"
+                autoCapitalize="none"
+                spellCheck={false}
+              />
+              {!query && (
+                <Button variant="ghost" iconOnly icon={<IconPaste size={18} />} aria-label="Panodan yapıştır" title="Panodan yapıştır" onClick={() => void paste()} />
+              )}
+              <Button
+                variant="ghost"
+                iconOnly
+                icon={<IconMic size={18} />}
+                aria-label="Şarkı tanı (Shazam)"
+                title="Şarkı tanı (Shazam)"
+                onClick={() => {
+                  void revealSiteBrand()
+                  setRecognizeOpen((v) => !v)
+                }}
+              />
+              <Button variant="primary" size="lg" type="submit" disabled={!query.trim() || searching}>
+                Ara
+              </Button>
+            </form>
+            {focused && <SearchSuggestions items={suggestions} activeIndex={suggestIdx} onPick={pickSuggestion} />}
+          </div>
         </div>
         {!searched && <Sleeve />}
       </div>
+
+      {recognizeOpen && (
+        <RecognizePanel
+          recognize={(pcm, sig) => guestApi.recognize(pcm, sig)}
+          onSelectSong={(song) => void openCatalogSong(song)}
+          onClose={() => setRecognizeOpen(false)}
+        />
+      )}
 
       {error && (
         <div className="banner err" role="alert" style={{ marginTop: 'var(--s-3)' }}>
@@ -171,12 +288,12 @@ export function PublicHome() {
         </div>
       )}
 
-      {searching && !results && <TrackListSkeleton rows={5} />}
+      {searching && !results && liveResults.length === 0 && <TrackListSkeleton rows={5} />}
 
-      {results && results.length > 0 && (
+      {totalCount > 0 && (
         <div className={`pub-results ${track ? 'has-selection' : ''}`}>
           <div className="pub-list arrive" role="listbox" aria-label="Arama sonuçları" aria-busy={searching}>
-            {results.map((r) => {
+            {(results ?? []).map((r) => {
               const wanted = wantedOf(r)
               const kept = wanted && downloads.saved(wanted)
               return (
@@ -213,6 +330,41 @@ export function PublicHome() {
                 </button>
               )
             })}
+            {liveResults.map((s) => {
+              const traits = traitBadges(s)
+              const busy = importingUrl === s.url
+              return (
+                <button
+                  key={`am-${s.apple_id}`}
+                  type="button"
+                  className="pub-result"
+                  role="option"
+                  aria-selected={false}
+                  disabled={busy}
+                  onClick={() => void openCatalogSong(s)}
+                >
+                  <Cover title={s.title} src={s.artwork_url} />
+                  <span className="meta">
+                    <span className="title">{s.title}</span>
+                    <span className="sub">
+                      {s.artist}
+                      {s.album ? ` · ${s.album}` : ''}
+                    </span>
+                    {s.lyric_snippet && <span className="lyric-hint">♪ “{s.lyric_snippet}”</span>}
+                    {traits.length > 0 && (
+                      <span className="live-traits">
+                        {traits.map((b) => (
+                          <span key={b} className="trait-pill">{b}</span>
+                        ))}
+                      </span>
+                    )}
+                  </span>
+                  <span className="tail">
+                    {busy ? <span className="small muted">Hazırlanıyor…</span> : s.duration_ms ? <span>{clockDuration(s.duration_ms)}</span> : null}
+                  </span>
+                </button>
+              )
+            })}
           </div>
           {track && (
             <>
@@ -223,8 +375,8 @@ export function PublicHome() {
         </div>
       )}
 
-      {results && results.length === 0 && !searching && !error && (
-        <Empty title="Parça bulunamadı" hint="Başka bir ad dene ya da parçanın Apple Music bağlantısını yapıştır." />
+      {results && totalCount === 0 && !searching && !error && !recognizeOpen && (
+        <Empty title="Parça bulunamadı" hint="Başka bir ad dene, şarkı dinlet ya da parçanın Apple Music bağlantısını yapıştır." />
       )}
     </>
   )

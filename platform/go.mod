@@ -1,8 +1,9 @@
 module github.com/kadirjohn/amdl-platform
 
-go 1.26.0
+go 1.27.5
 
 require (
+	github.com/SyngUp/amcore-hiro-go v1.41.0
 	golang.org/x/crypto v0.62.0
 	golang.org/x/text v0.45.0
 	modernc.org/sqlite v1.64.0

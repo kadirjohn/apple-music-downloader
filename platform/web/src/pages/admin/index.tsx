@@ -2,8 +2,10 @@ import { Navigate, Route, Routes } from 'react-router-dom'
 import { Access } from './Access'
 import { AdminLayout } from './AdminLayout'
 import { AdminRequests } from './AdminRequests'
+import { AlacRepair } from './AlacRepair'
 import { Assets } from './Assets'
 import { Backups } from './Backups'
+import { CloudLibrary } from './CloudLibrary'
 import { Dashboard } from './Dashboard'
 import { Deliveries } from './Deliveries'
 import { Library } from './Library'
@@ -28,6 +30,8 @@ export default function Admin() {
         <Route path="deliveries" element={<Deliveries />} />
         <Route path="telegram" element={<Telegram />} />
         <Route path="library" element={<Library />} />
+        <Route path="cloud" element={<CloudLibrary />} />
+        <Route path="alac-repair" element={<AlacRepair />} />
         <Route path="upload" element={<Upload />} />
         <Route path="assets" element={<Assets />} />
         <Route path="rights" element={<Rights />} />

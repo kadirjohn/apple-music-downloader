@@ -79,6 +79,47 @@ export interface GuestGrant {
   expires_at: string
 }
 
+export interface LiveCatalogSong {
+  apple_id: string
+  url: string
+  title: string
+  artist: string
+  album?: string
+  artwork_url?: string
+  duration_ms?: number
+  release_date?: string
+  lyric_snippet?: string
+  audio_traits?: string[]
+  apple_digital_master?: boolean
+  content_rating?: string
+}
+
+export interface LiveSearchResponse {
+  term?: string
+  storefront?: string
+  enabled: boolean
+  results: LiveCatalogSong[]
+}
+
+export interface RecognizeMatchInfo {
+  matched: boolean
+  title?: string
+  artist?: string
+  album?: string
+  isrc?: string
+  apple_music_id?: string
+  artwork_url?: string
+  offset_sec?: number
+}
+
+export interface RecognizeResponse {
+  matched: boolean
+  storefront?: string
+  match: RecognizeMatchInfo
+  song?: LiveCatalogSong
+  editions?: LiveCatalogSong[]
+}
+
 /** The error envelope every endpoint returns, with a code the page maps to copy. */
 export class GuestError extends Error {
   readonly status: number
@@ -197,6 +238,41 @@ export const guestApi = {
 
   async grant(requestId: string): Promise<GuestGrant> {
     return post<GuestGrant>(`/requests/${encodeURIComponent(requestId)}/download-grant`, {})
+  },
+
+  async suggestions(query: string, signal?: AbortSignal): Promise<string[]> {
+    await ensureSession()
+    const res = await fetch(`${BASE}/suggestions?q=${encodeURIComponent(query)}`, {
+      credentials: 'same-origin',
+      headers: { Accept: 'application/json' },
+      signal,
+    })
+    const data = await parse<{ suggestions?: string[] }>(res)
+    return data.suggestions ?? []
+  },
+
+  async liveSearch(query: string, signal?: AbortSignal): Promise<LiveSearchResponse> {
+    await ensureSession()
+    const res = await fetch(`${BASE}/live-search`, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: mutationHeaders(),
+      body: JSON.stringify({ query, limit: 12 }),
+      signal,
+    })
+    return parse<LiveSearchResponse>(res)
+  },
+
+  async recognize(pcmB64: string, signal?: AbortSignal): Promise<RecognizeResponse> {
+    await ensureSession()
+    const res = await fetch(`${BASE}/recognize`, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: mutationHeaders(),
+      body: JSON.stringify({ pcm_b64: pcmB64 }),
+      signal,
+    })
+    return parse<RecognizeResponse>(res)
   },
 }
 

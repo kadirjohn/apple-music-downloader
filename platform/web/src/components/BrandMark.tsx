@@ -15,9 +15,6 @@ const WING_PATH =
 const WING_HI_PATH =
   'M 262.00,146.68 A 16.15,16.15 0 0,1 273.58,131.19 L 410.05,90.93 A 6.68,6.68 0 0,1 418.56,98.27 L 417.35,106.92 A 4.00,4.00 0 0,1 414.62,110.17 L 264.62,158.91 A 2.00,2.00 0 0,1 262.00,157.01 Z'
 
-const BAR_PATH =
-  'M 316.00,198.72 A 11.00,11.00 0 0,1 323.66,188.24 L 391.24,166.73 A 6.86,6.86 0 0,1 400.08,174.44 L 399.13,179.91 A 11.00,11.00 0 0,1 391.64,188.52 L 326.06,209.47 A 7.71,7.71 0 0,1 316.00,202.12 Z'
-
 function BrandDefs({ uid, withPlate }: { uid: string; withPlate: boolean }) {
   return (
     <defs>
@@ -97,11 +94,6 @@ function BrandLayers({ uid }: { uid: string }) {
         <line x1="264.80" y1="196.61" x2="264.80" y2="240.01" stroke="#FFFFFF" strokeWidth="1.5" strokeLinecap="round" opacity="0.48" />
         <polygon points="262.00,189.61 302.00,177.81 302.00,202.81 262.00,214.61" fill={`url(#${uid}-ao)`} />
         <circle cx="200" cy="324" r="110" fill={`url(#${uid}-disc-ao)`} clipPath={`url(#${uid}-sclip)`} />
-      </g>
-      <g className="amdl-bar">
-        <path d={BAR_PATH} fill={`url(#${uid}-acc-lo)`} />
-        <path d={BAR_PATH} fill={`url(#${uid}-acc-hi)`} opacity="0.72" />
-        <path d={BAR_PATH} fill="none" stroke="#FFFFFF" strokeWidth="1.3" opacity="0.45" />
       </g>
       <g className="amdl-wing">
         <path d={WING_PATH} fill={`url(#${uid}-f1-lo)`} />
@@ -201,10 +193,6 @@ export function BrandThemeIcon({
       </defs>
       <path d={SQUIRCLE_PATH} fill={`url(#${uid}-bg)`} stroke={dark ? '#3B2F36' : '#DFD5DA'} strokeWidth="9" />
       <path d="M 260.00,145.20 L 308.00,145.20 L 308.00,326.00 L 260.00,326.00 Z" fill={`url(#${uid}-stem)`} />
-      <path
-        d="M 320.00,195.63 A 12.50,12.50 0 0,1 328.70,183.72 L 389.89,164.18 A 7.88,7.88 0 0,1 400.08,172.88 L 399.17,178.84 A 12.50,12.50 0 0,1 390.63,188.85 L 331.43,207.84 A 8.75,8.75 0 0,1 320.00,199.50 Z"
-        fill={`url(#${uid}-acc)`}
-      />
       <path
         d="M 260.00,142.15 A 20.00,20.00 0 0,1 274.34,122.97 L 391.56,88.39 A 18.61,18.61 0 0,1 415.20,109.26 L 411.78,130.10 A 18.00,18.00 0 0,1 399.53,144.32 L 270.45,185.84 A 8.00,8.00 0 0,1 260.00,178.22 Z"
         fill={`url(#${uid}-f1)`}

@@ -173,8 +173,10 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	uploadProvider := upload.New(staging)
 	provList := []providers.Provider{fixture.Guarded(fixtureEnabled), uploadProvider}
 	var engineImporter *amdlengine.Importer
+	var engineClient *amdlengine.Client
 	if cfg.AMDLProviderEnabled {
-		engineClient, clientErr := amdlengine.NewClient(cfg.AMDLProviderURL, nil)
+		var clientErr error
+		engineClient, clientErr = amdlengine.NewClient(cfg.AMDLProviderURL, nil)
 		if clientErr != nil {
 			return nil, clientErr
 		}
@@ -379,7 +381,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		DB: d, Auth: authSvc, OIDC: oidcClient, Catalog: catalogSvc, Artwork: artwork.NewService(d, nil), Requests: reqSvc,
 		Grants: grantSvc, Fallback: fallbackSvc, Events: eventStore, Hub: hub,
 		Maintenance: maintSvc, Metrics: metrics.NewService(d), Limits: limitEngine,
-		Backups: backupSvc, Staging: staging, AMDL: amdlClient, Log: log, Now: utcNow,
+		Backups: backupSvc, Staging: staging, AMDL: amdlClient, Engine: engineClient, Log: log, Now: utcNow,
 		WebDir: cfg.WebDir, SecureCookies: cfg.SecureCookies || cfg.IsProduction(),
 		TrustedProxies:  cfg.TrustedProxies,
 		WakeAcquisition: wakeFn, TelegramStore: tgStore, Vault: vault,

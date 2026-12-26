@@ -43,9 +43,12 @@
 .topbar .brand-cluster {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   margin-right: auto;
   min-width: 0;
+}
+.topbar .brand {
+  z-index: 2;
 }
 
 /* A capsule's shape, and its look until the glass draws (or for good without WebGL2). */
@@ -95,21 +98,24 @@
   font-feature-settings: 'cv01', 'cv02', 'ss01';
 }
 
-/* Second glass capsule that separates like a liquid droplet to the right of Apple Music on first search. */
+/* Second glass capsule that separates smoothly from Apple Music on first search. */
 .brand-site {
+  z-index: 1;
   display: inline-flex;
   align-items: center;
-  gap: 8px;
   padding: 0 11px 0 10px;
   color: var(--text);
-  transform-origin: left center;
-  will-change: transform, opacity;
+  will-change: transform, width;
 }
 .brand-site:hover {
   text-decoration: none;
 }
-.brand-site > .amdl-theme-icon,
-.brand-site > .brand-domain {
+.brand-site-inner {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  overflow: hidden;
   filter: blur(var(--brand-content-blur, 0px));
   opacity: var(--brand-content-opacity, 1);
 }

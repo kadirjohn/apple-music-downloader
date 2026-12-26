@@ -3839,7 +3839,7 @@ function createEngine(): GlassEngine | null {
         const customB = (b.host as HTMLElement).dataset?.glassCohere
         const soft =
           customA !== undefined && customB !== undefined
-            ? clamp(Math.min(Number(customA) || 0, Number(customB) || 0), 0, 44)
+            ? clamp(Math.min(Number(customA) || 0, Number(customB) || 0), 0, 20)
             : cohesionSoftness(Math.min(a.rest, b.rest))
         if (soft <= 0) continue
         const gap = Math.max(Math.abs(b.x - a.x) - a.hx - b.hx, Math.abs(b.y - a.y) - a.hy - b.hy)

@@ -270,7 +270,7 @@ export function IconMic(p: IconProps) {
 
 /** Iconic interlocking twin-arc acoustic mark for Shazam song recognition. */
 export function IconShazam(p: IconProps) {
-  const { size = 18, strokeWidth = 2.6, ...rest } = p
+  const { size = 18, strokeWidth = 2.8, ...rest } = p
   return (
     <svg
       width={size}
@@ -285,8 +285,8 @@ export function IconShazam(p: IconProps) {
       focusable="false"
       {...rest}
     >
-      <path d="M11.6 4.4 7.3 8.7a4.65 4.65 0 0 0 6.58 6.58" />
-      <path d="M12.4 19.6 16.7 15.3a4.65 4.65 0 0 0-6.58-6.58" />
+      <path d="M10.6 4.17 5.97 8.8a4.35 4.35 0 0 0 6.15 6.15l2.83-2.83" />
+      <path d="M13.4 19.83 18.03 15.2a4.35 4.35 0 0 0-6.15-6.15l-2.83 2.83" />
     </svg>
   )
 }

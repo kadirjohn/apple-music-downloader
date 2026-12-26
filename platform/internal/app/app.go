@@ -288,7 +288,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		DB: d, Logger: log, Sched: sched, Providers: registry, Staging: staging,
 		Limits: limitEngine, Publishers: publishers, MaxFileBytes: cfg.MaxStagingFileBytes,
 		GuestPublisher: guestPublisher, Progress: progressTracker,
-		EphemeralTTL:   cfg.EphemeralReadyTTL, Events: emitter, Now: utcNow, Wake: wake,
+		EphemeralTTL: cfg.EphemeralReadyTTL, Events: emitter, Now: utcNow, Wake: wake,
 		Maintenance: func(ctx context.Context) (domain.MaintenanceMode, error) {
 			st, err := maintSvc.Current(ctx)
 			return st.Mode, err
@@ -360,6 +360,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		Maintenance: maintSvc, Metrics: metrics.NewService(d), Limits: limitEngine,
 		Backups: backupSvc, Staging: staging, AMDL: amdlClient, Log: log, Now: utcNow,
 		WebDir: cfg.WebDir, SecureCookies: cfg.SecureCookies || cfg.IsProduction(),
+		TrustedProxies:  cfg.TrustedProxies,
 		WakeAcquisition: wakeFn, TelegramStore: tgStore, Vault: vault,
 		PublicBase: cfg.PublicBase(),
 		Guests:     guestStore, GuestMain: guestSrc, GuestFiles: guestPublisher, Progress: progressTracker,

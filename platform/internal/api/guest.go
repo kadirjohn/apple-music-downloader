@@ -153,7 +153,7 @@ func (s *Server) handleGuestSession(w http.ResponseWriter, r *http.Request) {
 	}
 	// A network-scoped budget bounds session minting, so clearing cookies in a loop does
 	// not become an unbounded write path.
-	ok, err := s.Guests.Allow(r.Context(), guest.ScopeNetworkAdmit+":session", clientKey(r), time.Hour, 120)
+	ok, err := s.Guests.Allow(r.Context(), guest.ScopeNetworkAdmit+":session", s.clientKey(r), time.Hour, 120)
 	if err != nil || !ok {
 		writeError(w, r, http.StatusTooManyRequests, "rate_limited", guestMessage("rate_limited"))
 		return
@@ -214,7 +214,7 @@ func (s *Server) handleGuestSearch(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusBadRequest, "bad_request", guestMessage("bad_request"))
 		return
 	}
-	ok, err := s.Guests.Allow(r.Context(), guest.ScopeNetworkSearch, clientKey(r), 10*time.Minute, 200)
+	ok, err := s.Guests.Allow(r.Context(), guest.ScopeNetworkSearch, s.clientKey(r), 10*time.Minute, 200)
 	if err != nil || !ok {
 		writeError(w, r, http.StatusTooManyRequests, "rate_limited", guestMessage("rate_limited"))
 		return
@@ -257,7 +257,7 @@ func (s *Server) handleGuestTrack(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusNotFound, "not_available", guestMessage("not_available"))
 		return
 	}
-	ok, err := s.Guests.Allow(r.Context(), guest.ScopeNetworkSearch, clientKey(r), 10*time.Minute, 200)
+	ok, err := s.Guests.Allow(r.Context(), guest.ScopeNetworkSearch, s.clientKey(r), 10*time.Minute, 200)
 	if err != nil || !ok {
 		writeError(w, r, http.StatusTooManyRequests, "rate_limited", guestMessage("rate_limited"))
 		return
@@ -295,7 +295,7 @@ func (s *Server) handleGuestCreateRequest(w http.ResponseWriter, r *http.Request
 		writeError(w, r, http.StatusServiceUnavailable, "guest_unavailable", guestMessage("guest_unavailable"))
 		return
 	}
-	ok, err := s.Guests.Allow(r.Context(), guest.ScopeNetworkAdmit, clientKey(r), time.Hour, 60)
+	ok, err := s.Guests.Allow(r.Context(), guest.ScopeNetworkAdmit, s.clientKey(r), time.Hour, 60)
 	if err != nil || !ok {
 		writeError(w, r, http.StatusTooManyRequests, "rate_limited", guestMessage("rate_limited"))
 		return

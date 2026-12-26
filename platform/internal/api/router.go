@@ -3,6 +3,7 @@ package api
 import (
 	"log/slog"
 	"net/http"
+	"net/netip"
 	"strings"
 	"time"
 
@@ -50,6 +51,10 @@ type Server struct {
 	Now           func() time.Time
 	WebDir        string
 	SecureCookies bool
+	// TrustedProxies are the reverse proxies whose X-Real-IP / X-Forwarded-For
+	// headers name the client. Requests from any other address are keyed on the
+	// connection itself, so a direct caller cannot pick its own throttle identity.
+	TrustedProxies []netip.Prefix
 	// WakeAcquisition nudges the acquisition worker after an operator action.
 	WakeAcquisition func()
 	// RemoteStore is the optional object store backing the Remote Web capability.

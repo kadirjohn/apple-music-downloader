@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/netip"
 	"net/url"
 	"os"
 	"strconv"
@@ -111,6 +112,10 @@ type Config struct {
 	BootstrapOwnerPassword string
 	SecureCookies          bool
 	TrustedOrigins         []string
+	// TrustedProxies lists the reverse proxies whose client-address headers
+	// (X-Real-IP, X-Forwarded-For) are believed. Empty trusts no header, so every
+	// request is keyed on its own connection address.
+	TrustedProxies []netip.Prefix
 }
 
 // Preset mirrors domain.Preset without importing domain (config stays leaf-level).
@@ -288,6 +293,21 @@ func loadFrom(getenv func(string) string) (Config, error) {
 		}
 	}
 
+	if v := get("PLATFORM_TRUSTED_PROXIES"); v != "" {
+		for _, entry := range strings.Split(v, ",") {
+			entry = strings.TrimSpace(entry)
+			if entry == "" {
+				continue
+			}
+			prefix, err := parseTrustedProxy(entry)
+			if err != nil {
+				errs = append(errs, fmt.Errorf("PLATFORM_TRUSTED_PROXIES: invalid address or CIDR %q", entry))
+				continue
+			}
+			c.TrustedProxies = append(c.TrustedProxies, prefix)
+		}
+	}
+
 	// The master key is loaded from a file when PLATFORM_MASTER_KEY_FILE is set,
 	// otherwise from PLATFORM_MASTER_KEY. Files win so a Compose secret mount is
 	// never shadowed by a stale exported variable.
@@ -389,6 +409,23 @@ func (c *Config) Validate() error {
 		_ = c
 	}
 	return errors.Join(errs...)
+}
+
+// parseTrustedProxy accepts a bare IP (treated as a single-host prefix) or a CIDR.
+func parseTrustedProxy(entry string) (netip.Prefix, error) {
+	if strings.Contains(entry, "/") {
+		prefix, err := netip.ParsePrefix(entry)
+		if err != nil {
+			return netip.Prefix{}, err
+		}
+		return prefix.Masked(), nil
+	}
+	addr, err := netip.ParseAddr(entry)
+	if err != nil {
+		return netip.Prefix{}, err
+	}
+	addr = addr.Unmap()
+	return netip.PrefixFrom(addr, addr.BitLen()), nil
 }
 
 // IsProduction reports whether hardened behaviour applies.

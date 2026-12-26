@@ -94,7 +94,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusBadRequest, "bad_request", humanMessage("bad_request"))
 		return
 	}
-	res, err := s.Auth.Login(r.Context(), in.Username, in.Password, clientKey(r))
+	res, err := s.Auth.Login(r.Context(), in.Username, in.Password, s.clientKey(r))
 	if err != nil {
 		status, code, msg := mapError(err)
 		writeError(w, r, status, code, msg)

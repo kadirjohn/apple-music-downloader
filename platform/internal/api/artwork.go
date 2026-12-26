@@ -32,7 +32,7 @@ func (s *Server) handleGuestTrackArtwork(w http.ResponseWriter, r *http.Request)
 		writeError(w, r, http.StatusNotFound, "not_available", guestMessage("not_available"))
 		return
 	}
-	ok, err := s.Guests.Allow(r.Context(), guest.ScopeNetworkSearch, clientKey(r), 10*time.Minute, 200)
+	ok, err := s.Guests.Allow(r.Context(), guest.ScopeNetworkSearch, s.clientKey(r), 10*time.Minute, 200)
 	if err != nil || !ok {
 		writeError(w, r, http.StatusTooManyRequests, "rate_limited", guestMessage("rate_limited"))
 		return

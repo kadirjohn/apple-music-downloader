@@ -4,7 +4,9 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
+	"net/netip"
 	"strings"
 	"sync"
 	"time"
@@ -315,13 +317,75 @@ func securityHeaders(next http.Handler) http.Handler {
 	})
 }
 
-// clientKey derives a coarse throttle key from the remote address.
-func clientKey(r *http.Request) string {
-	host := r.RemoteAddr
-	if i := strings.LastIndex(host, ":"); i > 0 {
-		host = host[:i]
+// clientKey derives a coarse throttle key for the caller. The connection address
+// is the key unless that address is a configured trusted proxy; only then are its
+// client-address headers believed. X-Real-IP is preferred, then the rightmost
+// X-Forwarded-For entry that is not itself a trusted proxy (entries further left
+// were supplied by the client and could be anything). A malformed header falls
+// back to the connection address, never to the raw header text.
+func (s *Server) clientKey(r *http.Request) string {
+	peer, ok := parseHostAddr(r.RemoteAddr)
+	if !ok {
+		return r.RemoteAddr
 	}
-	return host
+	if !s.trustedProxy(peer) {
+		return peer.String()
+	}
+	if v := strings.TrimSpace(r.Header.Get("X-Real-IP")); v != "" {
+		if addr, err := netip.ParseAddr(v); err == nil {
+			return addr.Unmap().String()
+		}
+		return peer.String()
+	}
+	if addr, ok := s.forwardedClient(r.Header.Values("X-Forwarded-For")); ok {
+		return addr.String()
+	}
+	return peer.String()
+}
+
+// forwardedClient walks X-Forwarded-For from the right, skipping trusted proxies.
+func (s *Server) forwardedClient(values []string) (netip.Addr, bool) {
+	var hops []string
+	for _, v := range values {
+		hops = append(hops, strings.Split(v, ",")...)
+	}
+	for i := len(hops) - 1; i >= 0; i-- {
+		hop := strings.TrimSpace(hops[i])
+		if hop == "" {
+			continue
+		}
+		addr, err := netip.ParseAddr(hop)
+		if err != nil {
+			return netip.Addr{}, false
+		}
+		addr = addr.Unmap()
+		if !s.trustedProxy(addr) {
+			return addr, true
+		}
+	}
+	return netip.Addr{}, false
+}
+
+func (s *Server) trustedProxy(addr netip.Addr) bool {
+	for _, p := range s.TrustedProxies {
+		if p.Contains(addr) {
+			return true
+		}
+	}
+	return false
+}
+
+// parseHostAddr extracts the IP from a "host:port" connection address.
+func parseHostAddr(remote string) (netip.Addr, bool) {
+	host := remote
+	if h, _, err := net.SplitHostPort(remote); err == nil {
+		host = h
+	}
+	addr, err := netip.ParseAddr(host)
+	if err != nil {
+		return netip.Addr{}, false
+	}
+	return addr.Unmap(), true
 }
 
 var _ = slog.Default

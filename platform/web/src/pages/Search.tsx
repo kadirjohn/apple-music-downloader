@@ -4,7 +4,7 @@ import { ApiError, type RequestSnapshot, type SearchResult } from '../api/client
 import { catalogApi, requestsApi } from '../api/endpoints'
 import { useRequestsChanged } from '../api/live'
 import { Button } from '../components/Button'
-import { revealSiteBrand } from '../components/brandSession'
+import { revealSiteBrand, useHomeResetSignal } from '../components/brandSession'
 import { Cover, Equalizer } from '../components/Cover'
 import { IconSearch } from '../components/icons'
 import { Empty, ErrorBanner, StateBadge, TrackListSkeleton, clockDuration, roughly, tagLabel } from '../components/ui'
@@ -45,6 +45,18 @@ export function Search() {
   const navigate = useNavigate()
   const q = params.get('q')?.trim() ?? ''
   const [query, setQuery] = useState(q)
+  const homeReset = useHomeResetSignal()
+  const initialResetRef = useRef(homeReset)
+
+  useEffect(() => {
+    if (homeReset === initialResetRef.current) return
+    initialResetRef.current = homeReset
+    setQuery('')
+    setResults(null)
+    setError('')
+    setSearching(false)
+    setParams({}, { replace: true })
+  }, [homeReset, setParams])
   const [results, setResults] = useState<SearchResult[] | null>(null)
   const [searching, setSearching] = useState(false)
   const [error, setError] = useState('')

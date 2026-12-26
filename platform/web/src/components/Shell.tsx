@@ -6,7 +6,7 @@ import { DownloadDock } from '../downloads/DownloadDock'
 import { MiniPlayer, usePlayer } from '../player/player'
 import { Button } from './Button'
 import { AppleLogo, BrandThemeIcon } from './BrandMark'
-import { finishSiteBrandSplit, useSiteBrandPhase } from './brandSession'
+import { finishSiteBrandSplit, requestHomeReset, useSiteBrandPhase } from './brandSession'
 import { ConfirmHost } from './confirm'
 import { setAmbience } from './Cover'
 import { IconMoon, IconSun } from './icons'
@@ -167,6 +167,7 @@ export function Shell({ home, bar, tabbar, children }: { home: string; bar: Reac
           <Link
             ref={appleRef}
             to={home}
+            onClick={requestHomeReset}
             className="brand capsule"
             aria-label="music.kadirca ana sayfa"
             data-glass-host=""
@@ -183,6 +184,7 @@ export function Shell({ home, bar, tabbar, children }: { home: string; bar: Reac
             <Link
               ref={siteRef}
               to={home}
+              onClick={requestHomeReset}
               className="capsule brand-site"
               aria-label="music.kadirca.com"
               data-glass-host=""

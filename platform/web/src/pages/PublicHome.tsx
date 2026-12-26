@@ -4,7 +4,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { GuestError, guestApi, guestMessage, type GuestTrack } from '../api/guest'
 import { Button } from '../components/Button'
 import { BrandEmblem } from '../components/BrandMark'
-import { revealSiteBrand } from '../components/brandSession'
+import { revealSiteBrand, useHomeResetSignal } from '../components/brandSession'
 import { Cover, Equalizer, setAmbience } from '../components/Cover'
 import { IconAlert, IconCheck, IconPaste, IconSearch } from '../components/icons'
 import { transition } from '../components/theme'
@@ -24,6 +24,21 @@ export function PublicHome() {
   const inputRef = useRef<HTMLInputElement>(null)
   const abortRef = useRef<AbortController | null>(null)
   const downloads = useDownloads()
+  const homeReset = useHomeResetSignal()
+  const initialResetRef = useRef(homeReset)
+
+  // Clicking the top-left logo returns to the clean big-logo landing hero even when already on /public.
+  useEffect(() => {
+    if (homeReset === initialResetRef.current) return
+    initialResetRef.current = homeReset
+    abortRef.current?.abort()
+    setQuery('')
+    setResults(null)
+    setSelected(null)
+    setError('')
+    setSearching(false)
+    setAmbience(null)
+  }, [homeReset])
 
   const runSearch = useCallback(async (raw: string, waitForBrand?: Promise<void>) => {
     const q = raw.trim()

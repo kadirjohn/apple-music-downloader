@@ -70,3 +70,23 @@ export function useSiteBrandPhase(): BrandSplitPhase {
     () => phase,
   )
 }
+
+// Monotonic signal emitted when the user clicks the top-left logo to return to the clean
+// landing hero (including when they are already on `/public` viewing search results).
+let homeResetSeq = 0
+const resetListeners = new Set<() => void>()
+
+export function requestHomeReset(): void {
+  homeResetSeq += 1
+  resetListeners.forEach((fn) => fn())
+}
+
+export function useHomeResetSignal(): number {
+  return useSyncExternalStore(
+    (fn) => {
+      resetListeners.add(fn)
+      return () => resetListeners.delete(fn)
+    },
+    () => homeResetSeq,
+  )
+}

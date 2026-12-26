@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ApiError } from '../api/client'
 import { GuestError } from '../api/guest'
-import { warn } from '../components/notify'
+import { notify, warn } from '../components/notify'
 import { formatBytes } from '../components/ui'
 import { explain, type Backend, type Remote, type Wanted } from './backends'
 import {
@@ -126,8 +126,16 @@ export function DownloadsProvider({ backend, children }: { backend: Backend; chi
   mine.current ??= readMine()
   const keepRef = useRef(keep)
   keepRef.current = keep
+  const shownRef = useRef(shown)
+  shownRef.current = shown
+  const filesRef = useRef(files)
+  filesRef.current = files
   const attempts = useRef(new Map<string, string>())
   const transfers = useRef(new Map<string, AbortController>())
+  // Keep recently completed downloads in memory for this tab so flipping
+  // "Bu tarayıcıda da sakla" ON *after* a download still saves them immediately
+  // without asking the server again.
+  const recentBlobs = useRef(new Map<string, { item: Remote | Download; blob: Blob; filename: string; saved: boolean }>())
 
   const patch = useCallback((id: string, next: Download | null) => {
     setLocal((prev) => {
@@ -143,14 +151,51 @@ export function DownloadsProvider({ backend, children }: { backend: Backend; chi
     writeMine(mine.current)
   }, [])
 
-  const setKeep = useCallback((next: boolean) => {
-    setKeepState(next)
-    try {
-      localStorage.setItem(KEEP, next ? '1' : '0')
-    } catch {
-      /* the choice still applies for this visit */
+  const rememberBlob = useCallback((item: Remote | Download, blob: Blob, filename: string, saved: boolean) => {
+    const map = recentBlobs.current
+    map.delete(item.trackId)
+    map.set(item.trackId, { item, blob, filename, saved })
+    // Bound in-memory audio blobs to the 5 most recent downloads in this tab.
+    while (map.size > 5) {
+      const oldest = map.keys().next().value
+      if (oldest === undefined) break
+      map.delete(oldest)
     }
   }, [])
+
+  const setKeep = useCallback(
+    (next: boolean) => {
+      keepRef.current = next
+      setKeepState(next)
+      try {
+        localStorage.setItem(KEEP, next ? '1' : '0')
+      } catch {
+        /* the choice still applies for this visit */
+      }
+      if (!next) return
+      void askToKeep()
+      // Retroactively save any recently downloaded track from this tab that is not in IndexedDB yet.
+      const candidates = [...recentBlobs.current.values()].filter((entry) => {
+        if (entry.saved && filesRef.current.some((f) => f.trackId === entry.item.trackId && f.profileId === entry.item.profileId)) {
+          return false
+        }
+        // Prefer tracks currently on screen when present; otherwise save all unsaved recent downloads.
+        return shownRef.current.size === 0 || shownRef.current.has(entry.item.trackId) || !entry.saved
+      })
+      for (const entry of candidates) {
+        entry.saved = true
+        void store(entry.item, entry.blob, entry.filename).then((note) => {
+          if (note) {
+            entry.saved = false
+            warn(`${entry.item.title} kaydedilemedi`, { description: note })
+          } else {
+            notify(`${entry.item.title} bu tarayıcıya kaydedildi`)
+          }
+        })
+      }
+    },
+    [],
+  )
 
   const show = useCallback((trackId: string) => {
     setShown((prev) => new Set(prev).add(trackId))
@@ -253,7 +298,9 @@ export function DownloadsProvider({ backend, children }: { backend: Backend; chi
           abort.signal,
         )
 
-        const note = keepRef.current ? await store(item, blob, filename) : undefined
+        const wantsKeep = keepRef.current
+        const note = wantsKeep ? await store(item, blob, filename) : undefined
+        rememberBlob(item, blob, filename, wantsKeep && !note)
         exportBlob(blob, filename)
         forget(id)
         const again = () => void exportBlob(blob, filename)
@@ -270,7 +317,7 @@ export function DownloadsProvider({ backend, children }: { backend: Backend; chi
         void refresh()
       }
     },
-    [backend, forget, patch, refresh],
+    [backend, forget, patch, refresh, rememberBlob],
   )
 
   // The file comes down by itself, in the tab that asked for it.
@@ -390,7 +437,7 @@ async function fetchArtworkDataUrl(url?: string): Promise<string | undefined> {
     const res = await fetch(url, { credentials: 'same-origin' })
     if (!res.ok) return undefined
     const img = await res.blob()
-    if (!img.size || img.size > 350_000 || !img.type.startsWith('image/')) return undefined
+    if (!img.size || img.size > 1_000_000 || !img.type.startsWith('image/')) return undefined
     return await new Promise<string | undefined>((resolve) => {
       const reader = new FileReader()
       reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : undefined)

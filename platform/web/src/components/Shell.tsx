@@ -241,14 +241,14 @@ export function Shell({ home, bar, tabbar, children }: { home: string; bar: Reac
               onClick={onBrandClick}
               onDragStart={preventNativeDrag}
               className="capsule brand-site"
-              aria-label="music.kadirca.com"
+              aria-label="music.kadirca"
               data-glass-host=""
               data-glass-cohere-max="16"
             >
               <GlassLayer surface="hybrid" slack={{ x: 160, y: 0 }} />
               <span className="brand-site-inner">
                 <BrandThemeIcon theme={theme} size={24} />
-                <span className="brand-domain" translate="no">music.kadirca.com</span>
+                <span className="brand-domain" translate="no">music.kadirca</span>
               </span>
             </Link>
           )}

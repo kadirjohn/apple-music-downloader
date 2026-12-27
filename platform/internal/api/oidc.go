@@ -142,12 +142,22 @@ func (s *Server) handleOIDCBackchannel(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusUnauthorized, "unauthenticated", humanMessage("unauthenticated"))
 		return
 	}
+	if replayed, stale := s.OIDC.CheckBackchannelFreshness(ev); replayed || stale {
+		s.log.Info("oidc backchannel skipped",
+			"request_id", requestIDFrom(r.Context()),
+			"event", ev.Event,
+			"replayed", replayed,
+			"stale", stale)
+		writeJSON(w, r, http.StatusOK, map[string]any{"status": "ok", "matched": false, "replayed": replayed, "stale": stale})
+		return
+	}
 	res, err := s.Auth.ApplyOIDCBackchannel(r.Context(), ev, s.OIDC.AppID(), s.OIDC.OwnerSub())
 	if err != nil {
 		s.log.Error("oidc backchannel apply failed", "request_id", requestIDFrom(r.Context()), "event", ev.Event, "error", err)
 		writeError(w, r, http.StatusInternalServerError, "internal_error", humanMessage("internal_error"))
 		return
 	}
+	s.OIDC.MarkBackchannelApplied(ev)
 	s.log.Info("oidc backchannel applied",
 		"request_id", requestIDFrom(r.Context()),
 		"event", ev.Event,

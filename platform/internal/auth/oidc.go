@@ -132,6 +132,10 @@ type OIDCClient struct {
 	txMu sync.Mutex
 	txs  map[string]oidcTx
 
+	bcMu             sync.Mutex
+	bcSeen           map[string]time.Time
+	bcLastSubjectSeq map[string]int64
+
 	metaMu          sync.RWMutex
 	discovery       *oidcDiscovery
 	discoveryExpiry time.Time
@@ -192,8 +196,10 @@ func NewOIDCClient(cfg OIDCConfig) (*OIDCClient, error) {
 		appID:        appID,
 		httpClient:   hc,
 		now:          nowFn,
-		txs:          make(map[string]oidcTx),
-		jwksByKID:    make(map[string]jwkKey),
+		txs:              make(map[string]oidcTx),
+		bcSeen:           make(map[string]time.Time),
+		bcLastSubjectSeq: make(map[string]int64),
+		jwksByKID:        make(map[string]jwkKey),
 	}, nil
 }
 
@@ -222,12 +228,66 @@ func (c *OIDCClient) OwnerSub() string {
 
 // BackchannelEvent is a verified, validated IdP back-channel event.
 type BackchannelEvent struct {
+	EventID     string   `json:"event_id"`
+	OccurredAt  int64    `json:"occurred_at"`
 	Event       string   `json:"event"`
 	Issuer      string   `json:"issuer"`
 	Subject     string   `json:"subject"`
 	Role        string   `json:"role"`
 	State       string   `json:"state"`
 	AllowedApps []string `json:"allowed_apps"`
+}
+
+const backchannelReplayTTL = 5 * time.Minute
+
+func backchannelOrdersBySubject(ev string) bool {
+	return ev == BackchannelRoleChanged || ev == BackchannelUserDisabled || ev == BackchannelUserEnabled || ev == BackchannelAppsChanged
+}
+
+// CheckBackchannelFreshness reports whether ev is a duplicate event_id (replayed)
+// or older than a previously applied state/role event for the same subject (stale).
+func (c *OIDCClient) CheckBackchannelFreshness(ev BackchannelEvent) (replayed, stale bool) {
+	now := c.now()
+	c.bcMu.Lock()
+	defer c.bcMu.Unlock()
+	for id, exp := range c.bcSeen {
+		if !exp.After(now) {
+			delete(c.bcSeen, id)
+		}
+	}
+	if ev.EventID != "" {
+		if _, seen := c.bcSeen[ev.EventID]; seen {
+			return true, false
+		}
+	}
+	if ev.OccurredAt > 0 && backchannelOrdersBySubject(ev.Event) {
+		if last := c.bcLastSubjectSeq[ev.Subject]; last > 0 && ev.OccurredAt <= last {
+			return false, true
+		}
+	}
+	return false, false
+}
+
+// MarkBackchannelApplied records ev's ID and monotonic timestamp after successful application.
+func (c *OIDCClient) MarkBackchannelApplied(ev BackchannelEvent) {
+	now := c.now()
+	c.bcMu.Lock()
+	defer c.bcMu.Unlock()
+	if ev.EventID != "" {
+		if len(c.bcSeen) >= 2048 {
+			for id, exp := range c.bcSeen {
+				if !exp.After(now) {
+					delete(c.bcSeen, id)
+				}
+			}
+		}
+		c.bcSeen[ev.EventID] = now.Add(backchannelReplayTTL)
+	}
+	if ev.OccurredAt > 0 && backchannelOrdersBySubject(ev.Event) {
+		if ev.OccurredAt > c.bcLastSubjectSeq[ev.Subject] {
+			c.bcLastSubjectSeq[ev.Subject] = ev.OccurredAt
+		}
+	}
 }
 
 func knownBackchannelEvent(ev string) bool {

@@ -454,13 +454,14 @@ func TestOIDCBackchannelHTTP(t *testing.T) {
 		t.Fatal("session still valid after sessions_revoked")
 	}
 
-	// user_disabled suspends + revokes; user_enabled restores.
+	// user_disabled revokes active sessions without overwriting local status;
+	// user_enabled is a no-op that never overrides local admin status.
 	_, friendTok = login("sub-friend", "user")
 	if resp, _ := send(ev("user_disabled", "sub-friend", map[string]any{"state": "inactive"}), sendOpts{}); resp.StatusCode != http.StatusOK {
 		t.Fatalf("user_disabled status = %d", resp.StatusCode)
 	}
-	if st, _ := status(friendID); st != "suspended" || authenticated(friendTok) {
-		t.Fatalf("user_disabled: status=%q", st)
+	if st, _ := status(friendID); st != "enabled" || authenticated(friendTok) {
+		t.Fatalf("user_disabled: status=%q still_auth=%v", st, authenticated(friendTok))
 	}
 	if resp, _ := send(ev("user_enabled", "sub-friend", nil), sendOpts{}); resp.StatusCode != http.StatusOK {
 		t.Fatalf("user_enabled status = %d", resp.StatusCode)
@@ -480,13 +481,25 @@ func TestOIDCBackchannelHTTP(t *testing.T) {
 		t.Fatal("apps_changed without amdl kept the session")
 	}
 
-	// role_changed: admin applied + revoke; owner clamped to user.
+	// role_changed: admin applied + revoke; duplicate event_id and older occurred_at are ignored.
 	_, friendTok = login("sub-friend", "user")
-	send(ev("role_changed", "sub-friend", map[string]any{"role": "admin"}), sendOpts{})
+	send(ev("role_changed", "sub-friend", map[string]any{"role": "admin", "event_id": "evt-1", "occurred_at": int64(2000)}), sendOpts{})
 	if _, role := status(friendID); role != rbac.RoleAdmin || authenticated(friendTok) {
 		t.Fatalf("role_changed admin: role=%q", role)
 	}
-	send(ev("role_changed", "sub-friend", map[string]any{"role": "owner"}), sendOpts{})
+	// Stale out-of-order role_changed (occurred_at=1000 < 2000) must not overwrite admin.
+	if resp, body := send(ev("role_changed", "sub-friend", map[string]any{"role": "user", "event_id": "evt-old", "occurred_at": int64(1000)}), sendOpts{}); resp.StatusCode != http.StatusOK || body["stale"] != true {
+		t.Fatalf("stale role_changed: %d %v", resp.StatusCode, body)
+	}
+	if _, role := status(friendID); role != rbac.RoleAdmin {
+		t.Fatalf("stale role_changed overwrote role to %q", role)
+	}
+	// Duplicate event_id replay must be ignored.
+	if resp, body := send(ev("role_changed", "sub-friend", map[string]any{"role": "admin", "event_id": "evt-1", "occurred_at": int64(2000)}), sendOpts{}); resp.StatusCode != http.StatusOK || body["replayed"] != true {
+		t.Fatalf("replayed role_changed: %d %v", resp.StatusCode, body)
+	}
+	// Newer occurred_at succeeds; "owner" is clamped to user.
+	send(ev("role_changed", "sub-friend", map[string]any{"role": "owner", "event_id": "evt-2", "occurred_at": int64(3000)}), sendOpts{})
 	if _, role := status(friendID); role != rbac.RoleUser {
 		t.Fatalf("role_changed owner clamp: role=%q", role)
 	}

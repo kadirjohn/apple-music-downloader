@@ -9,6 +9,7 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -688,19 +689,22 @@ func TestApplyOIDCBackchannelRules(t *testing.T) {
 		}
 	}
 
-	// user_disabled suspends and revokes; login is then refused; user_enabled restores.
+	// user_disabled revokes sessions without overwriting local status; user_enabled
+	// never overrides a local admin suspension or deletion.
 	friend := login("sub-friend", "user")
 	apply(auth.BackchannelEvent{Event: auth.BackchannelUserDisabled, Subject: "sub-friend"})
-	if u, _ := user(friend); u.Status != "suspended" || liveSessions(t, d, friend) != 0 {
+	if u, _ := user(friend); u.Status != "enabled" || liveSessions(t, d, friend) != 0 {
 		t.Fatalf("disable: status=%q live=%d", u.Status, liveSessions(t, d, friend))
 	}
-	if _, err := svc.LoginWithOIDC(ctx, auth.OIDCClaims{Issuer: issuer, Subject: "sub-friend", Role: "user", Apps: []string{"amdl"}},
-		"amdl", ownerSub); !errors.Is(err, auth.ErrSuspended) {
-		t.Fatalf("login after disable: %v", err)
+	if err := d.WriteTx(ctx, func(tx *sql.Tx) error { return db.SetUserStatusTx(ctx, tx, domain.UserID(friend), "suspended") }); err != nil {
+		t.Fatalf("local suspend: %v", err)
 	}
 	apply(auth.BackchannelEvent{Event: auth.BackchannelUserEnabled, Subject: "sub-friend"})
-	if u, _ := user(friend); u.Status != "enabled" {
-		t.Fatalf("enable: status=%q", u.Status)
+	if u, _ := user(friend); u.Status != "suspended" {
+		t.Fatalf("user_enabled must not override local suspension: status=%q", u.Status)
+	}
+	if err := d.WriteTx(ctx, func(tx *sql.Tx) error { return db.SetUserStatusTx(ctx, tx, domain.UserID(friend), "enabled") }); err != nil {
+		t.Fatalf("local re-enable: %v", err)
 	}
 
 	// apps_changed keeps sessions while amdl stays, revokes once it is removed.
@@ -712,13 +716,20 @@ func TestApplyOIDCBackchannelRules(t *testing.T) {
 		t.Fatalf("apps_changed without amdl: %+v", res)
 	}
 
-	// role_changed updates the role and revokes; "owner" is clamped to user.
+	// role_changed updates the role and revokes; LoginWithOIDC also reconciles role on next sign-in.
 	login("sub-friend", "user")
 	apply(auth.BackchannelEvent{Event: auth.BackchannelRoleChanged, Subject: "sub-friend", Role: "admin"})
 	if _, role := user(friend); role != rbac.RoleAdmin || liveSessions(t, d, friend) != 0 {
 		t.Fatalf("role_changed admin: role=%q live=%d", role, liveSessions(t, d, friend))
 	}
 	login("sub-friend", "user")
+	if _, role := user(friend); role != rbac.RoleUser {
+		t.Fatalf("LoginWithOIDC must reconcile non-owner role to user, got %q", role)
+	}
+	login("sub-friend", "admin")
+	if _, role := user(friend); role != rbac.RoleAdmin {
+		t.Fatalf("LoginWithOIDC must reconcile non-owner role to admin, got %q", role)
+	}
 	apply(auth.BackchannelEvent{Event: auth.BackchannelRoleChanged, Subject: "sub-friend", Role: "owner"})
 	if _, role := user(friend); role != rbac.RoleUser || liveSessions(t, d, friend) != 0 {
 		t.Fatalf("role_changed owner clamp: role=%q live=%d", role, liveSessions(t, d, friend))

@@ -391,6 +391,28 @@ func (s *Service) LoginWithOIDC(ctx context.Context, claims OIDCClaims, expected
 			if existing.Status != "enabled" {
 				return ErrSuspended
 			}
+			// Keep non-owner local role reconciled with authoritative IdP claims so a
+			// transient back-channel delivery failure can never leave stale privileges.
+			existingRole, rerr := db.RoleNameTx(ctx, tx, existing.RoleID)
+			if rerr != nil {
+				return rerr
+			}
+			if existingRole != rbac.RoleOwner {
+				wantRole := rbac.RoleUser
+				if claimRole == rbac.RoleAdmin {
+					wantRole = rbac.RoleAdmin
+				}
+				if existingRole != wantRole {
+					roleID, idErr := db.RoleIDByNameTx(ctx, tx, wantRole)
+					if idErr != nil {
+						return idErr
+					}
+					if uerr := db.SetUserRoleTx(ctx, tx, existing.ID, roleID); uerr != nil {
+						return uerr
+					}
+					existing.RoleID = roleID
+				}
+			}
 			if email != "" && existing.Email != email {
 				if uerr := db.UpdateUserEmailTx(ctx, tx, existing.ID, email); uerr != nil {
 					return uerr
@@ -541,18 +563,17 @@ func (s *Service) ApplyOIDCBackchannel(ctx context.Context, ev BackchannelEvent,
 		}
 
 		switch ev.Event {
-		case BackchannelSessionsRevoked, BackchannelConsentRevoked, BackchannelUserDeleted:
+		case BackchannelSessionsRevoked, BackchannelConsentRevoked, BackchannelUserDeleted, BackchannelUserDisabled:
+			// Revoke active sessions immediately. Do not mutate local users.status so
+			// local Music admin suspensions/deletions stay independent from IdP toggles
+			// (OIDC accounts are passwordless and disabled accounts are already blocked at IdP).
 			res.Action = "revoke_sessions"
 			return revoke()
-		case BackchannelUserDisabled:
-			if err := db.SetUserStatusTx(ctx, tx, user.ID, "suspended"); err != nil {
-				return err
-			}
-			res.Action = "suspend"
-			return revoke()
 		case BackchannelUserEnabled:
-			res.Action = "enable"
-			return db.SetUserStatusTx(ctx, tx, user.ID, "enabled")
+			// Never override a local Music admin suspension or deletion; the user can
+			// sign in again via OIDC if their local account is enabled.
+			res.Action = "none"
+			return nil
 		case BackchannelAppsChanged:
 			if expectedApp != "" && oidcAppsContain(ev.AllowedApps, expectedApp) {
 				return nil

@@ -5,10 +5,12 @@ import (
 	"crypto"
 	"crypto/ecdsa"
 	"crypto/elliptic"
+	"crypto/hmac"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"math/big"
@@ -17,6 +19,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -531,5 +534,231 @@ func TestLoginWithOIDCOwnerClampingProvisioningAndFallback(t *testing.T) {
 	}
 	if got := c.OwnerSub(); got != "uuid-dyn-owner" {
 		t.Fatalf("updated file OwnerSub = %q, want uuid-dyn-owner", got)
+	}
+}
+
+func signBackchannel(secret, ts string, body []byte) string {
+	mac := hmac.New(sha256.New, []byte(secret))
+	mac.Write([]byte(ts + "."))
+	mac.Write(body)
+	return "sha256=" + hex.EncodeToString(mac.Sum(nil))
+}
+
+func TestVerifyBackchannelSignatureReplayAndPayload(t *testing.T) {
+	t.Parallel()
+	const secret = "bc-secret"
+	now := time.Unix(1_800_000_000, 0).UTC()
+	c, err := auth.NewOIDCClient(auth.OIDCConfig{
+		Issuer: "https://id.kadirca.com/", ClientID: "amdl", ClientSecret: secret,
+		RedirectURL: "https://music.kadirca.com/auth/oidc/callback",
+		Now:         func() time.Time { return now },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := []byte(`{"event":"sessions_revoked","issuer":"https://id.kadirca.com/","subject":"  sub-1 ","role":"user","state":"active","allowed_apps":["amdl"]}`)
+	ts := strconv.FormatInt(now.Unix(), 10)
+
+	ev, err := c.VerifyBackchannel(ts, signBackchannel(secret, ts, body), body)
+	if err != nil {
+		t.Fatalf("valid request: %v", err)
+	}
+	if ev.Event != auth.BackchannelSessionsRevoked || ev.Subject != "sub-1" || ev.Issuer != "https://id.kadirca.com" ||
+		len(ev.AllowedApps) != 1 || ev.AllowedApps[0] != "amdl" {
+		t.Fatalf("unexpected event: %+v", ev)
+	}
+
+	// Skew within ±120s is accepted.
+	for _, d := range []int64{-120, 120} {
+		ts2 := strconv.FormatInt(now.Unix()+d, 10)
+		if _, err := c.VerifyBackchannel(ts2, signBackchannel(secret, ts2, body), body); err != nil {
+			t.Fatalf("skew %d rejected: %v", d, err)
+		}
+	}
+
+	good := signBackchannel(secret, ts, body)
+	unauth := []struct {
+		name, ts, sig string
+		body          []byte
+	}{
+		{"missing signature", ts, "", body},
+		{"missing timestamp", "", good, body},
+		{"no prefix", ts, strings.TrimPrefix(good, "sha256="), body},
+		{"uppercase hex", ts, "sha256=" + strings.ToUpper(strings.TrimPrefix(good, "sha256=")), body},
+		{"short hex", ts, good[:len(good)-2], body},
+		{"wrong secret", ts, signBackchannel("other", ts, body), body},
+		{"tampered body", ts, good, []byte(strings.Replace(string(body), "sub-1", "sub-2", 1))},
+		{"non-decimal timestamp", "0x" + strconv.FormatInt(now.Unix(), 16), good, body},
+		{"signed plus timestamp", "+" + ts, signBackchannel(secret, "+"+ts, body), body},
+		{"stale replay", strconv.FormatInt(now.Unix()-121, 10), signBackchannel(secret, strconv.FormatInt(now.Unix()-121, 10), body), body},
+		{"future", strconv.FormatInt(now.Unix()+121, 10), signBackchannel(secret, strconv.FormatInt(now.Unix()+121, 10), body), body},
+		{"timestamp swapped", strconv.FormatInt(now.Unix()+1, 10), good, body},
+	}
+	for _, tc := range unauth {
+		if _, err := c.VerifyBackchannel(tc.ts, tc.sig, tc.body); !errors.Is(err, auth.ErrBackchannelUnauthorized) {
+			t.Errorf("%s: err = %v, want ErrBackchannelUnauthorized", tc.name, err)
+		}
+	}
+
+	invalid := map[string]string{
+		"bad json":        `{"event":`,
+		"issuer mismatch": `{"event":"sessions_revoked","issuer":"https://evil.example","subject":"s"}`,
+		"empty subject":   `{"event":"sessions_revoked","issuer":"https://id.kadirca.com","subject":"   "}`,
+		"unknown event":   `{"event":"password_changed","issuer":"https://id.kadirca.com","subject":"s"}`,
+	}
+	for name, raw := range invalid {
+		b := []byte(raw)
+		if _, err := c.VerifyBackchannel(ts, signBackchannel(secret, ts, b), b); !errors.Is(err, auth.ErrBackchannelInvalid) {
+			t.Errorf("%s: err = %v, want ErrBackchannelInvalid", name, err)
+		}
+	}
+}
+
+func liveSessions(t *testing.T, d *db.DB, userID string) int {
+	t.Helper()
+	var n int
+	if err := d.SQL.QueryRow(`SELECT COUNT(*) FROM sessions WHERE user_id = ? AND revoked_at IS NULL`, userID).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+func TestApplyOIDCBackchannelRules(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	d := openAuthTestDB(t)
+	svc := auth.NewService(d, 24*time.Hour, nil)
+	if ok, err := svc.Bootstrap(ctx, "kadir", "LocalOwnerPass123!"); err != nil || !ok {
+		t.Fatalf("bootstrap: %v %v", ok, err)
+	}
+	const issuer = "https://id.kadirca.com"
+	const ownerSub = "owner-sub"
+
+	login := func(sub, role string) string {
+		t.Helper()
+		res, err := svc.LoginWithOIDC(ctx, auth.OIDCClaims{
+			Issuer: issuer, Subject: sub, Email: sub + "@example.com", Name: sub, Role: role, Apps: []string{"amdl"},
+		}, "amdl", ownerSub)
+		if err != nil {
+			t.Fatalf("login %s: %v", sub, err)
+		}
+		return res.Principal.UserID
+	}
+	apply := func(ev auth.BackchannelEvent) auth.BackchannelResult {
+		t.Helper()
+		ev.Issuer = issuer
+		res, err := svc.ApplyOIDCBackchannel(ctx, ev, "amdl", ownerSub)
+		if err != nil {
+			t.Fatalf("apply %+v: %v", ev, err)
+		}
+		return res
+	}
+	user := func(id string) (domain.User, string) {
+		t.Helper()
+		u, err := d.UserByID(ctx, domain.UserID(id))
+		if err != nil {
+			t.Fatal(err)
+		}
+		role, err := d.RoleName(ctx, u.RoleID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return u, role
+	}
+
+	// Unknown subject: idempotent no-op.
+	if res := apply(auth.BackchannelEvent{Event: auth.BackchannelUserDisabled, Subject: "nobody"}); res.Matched {
+		t.Fatalf("unknown subject matched: %+v", res)
+	}
+
+	// sessions_revoked / consent_revoked / user_deleted revoke every session.
+	for _, ev := range []string{auth.BackchannelSessionsRevoked, auth.BackchannelConsentRevoked, auth.BackchannelUserDeleted} {
+		sub := "sub-" + ev
+		id := login(sub, "user")
+		login(sub, "user")
+		if n := liveSessions(t, d, id); n != 2 {
+			t.Fatalf("%s: setup sessions = %d", ev, n)
+		}
+		res := apply(auth.BackchannelEvent{Event: ev, Subject: sub})
+		if !res.Matched || res.RevokedSessions != 2 || liveSessions(t, d, id) != 0 {
+			t.Fatalf("%s: res=%+v live=%d", ev, res, liveSessions(t, d, id))
+		}
+		if u, _ := user(id); u.Status != "enabled" {
+			t.Fatalf("%s changed status to %q", ev, u.Status)
+		}
+	}
+
+	// user_disabled suspends and revokes; login is then refused; user_enabled restores.
+	friend := login("sub-friend", "user")
+	apply(auth.BackchannelEvent{Event: auth.BackchannelUserDisabled, Subject: "sub-friend"})
+	if u, _ := user(friend); u.Status != "suspended" || liveSessions(t, d, friend) != 0 {
+		t.Fatalf("disable: status=%q live=%d", u.Status, liveSessions(t, d, friend))
+	}
+	if _, err := svc.LoginWithOIDC(ctx, auth.OIDCClaims{Issuer: issuer, Subject: "sub-friend", Role: "user", Apps: []string{"amdl"}},
+		"amdl", ownerSub); !errors.Is(err, auth.ErrSuspended) {
+		t.Fatalf("login after disable: %v", err)
+	}
+	apply(auth.BackchannelEvent{Event: auth.BackchannelUserEnabled, Subject: "sub-friend"})
+	if u, _ := user(friend); u.Status != "enabled" {
+		t.Fatalf("enable: status=%q", u.Status)
+	}
+
+	// apps_changed keeps sessions while amdl stays, revokes once it is removed.
+	login("sub-friend", "user")
+	if res := apply(auth.BackchannelEvent{Event: auth.BackchannelAppsChanged, Subject: "sub-friend", AllowedApps: []string{"start", "AMDL"}}); res.RevokedSessions != 0 || liveSessions(t, d, friend) != 1 {
+		t.Fatalf("apps_changed kept amdl but revoked: %+v", res)
+	}
+	if res := apply(auth.BackchannelEvent{Event: auth.BackchannelAppsChanged, Subject: "sub-friend", AllowedApps: []string{"start"}}); res.RevokedSessions != 1 || liveSessions(t, d, friend) != 0 {
+		t.Fatalf("apps_changed without amdl: %+v", res)
+	}
+
+	// role_changed updates the role and revokes; "owner" is clamped to user.
+	login("sub-friend", "user")
+	apply(auth.BackchannelEvent{Event: auth.BackchannelRoleChanged, Subject: "sub-friend", Role: "admin"})
+	if _, role := user(friend); role != rbac.RoleAdmin || liveSessions(t, d, friend) != 0 {
+		t.Fatalf("role_changed admin: role=%q live=%d", role, liveSessions(t, d, friend))
+	}
+	login("sub-friend", "user")
+	apply(auth.BackchannelEvent{Event: auth.BackchannelRoleChanged, Subject: "sub-friend", Role: "owner"})
+	if _, role := user(friend); role != rbac.RoleUser || liveSessions(t, d, friend) != 0 {
+		t.Fatalf("role_changed owner clamp: role=%q live=%d", role, liveSessions(t, d, friend))
+	}
+
+	// Owner protection: verified owner linked to the bootstrap row.
+	owner := login(ownerSub, "owner")
+	for _, ev := range []auth.BackchannelEvent{
+		{Event: auth.BackchannelUserDisabled, Subject: ownerSub},
+		{Event: auth.BackchannelUserDeleted, Subject: ownerSub},
+		{Event: auth.BackchannelRoleChanged, Subject: ownerSub, Role: "user"},
+		{Event: auth.BackchannelAppsChanged, Subject: ownerSub, AllowedApps: []string{"start"}},
+	} {
+		res := apply(ev)
+		u, role := user(owner)
+		if !res.Owner || res.RevokedSessions != 0 || u.Status != "enabled" || role != rbac.RoleOwner || liveSessions(t, d, owner) != 1 {
+			t.Fatalf("owner %s: res=%+v status=%q role=%q live=%d", ev.Event, res, u.Status, role, liveSessions(t, d, owner))
+		}
+	}
+	if res := apply(auth.BackchannelEvent{Event: auth.BackchannelSessionsRevoked, Subject: ownerSub}); res.RevokedSessions != 1 || liveSessions(t, d, owner) != 0 {
+		t.Fatalf("owner sessions_revoked: %+v", res)
+	}
+
+	// Owner by role alone (ownerSub file empty) is still protected.
+	login(ownerSub, "owner")
+	res, err := svc.ApplyOIDCBackchannel(ctx, auth.BackchannelEvent{Event: auth.BackchannelUserDisabled, Issuer: issuer, Subject: ownerSub}, "amdl", "")
+	if err != nil || !res.Owner {
+		t.Fatalf("owner-by-role: res=%+v err=%v", res, err)
+	}
+	if u, role := user(owner); u.Status != "enabled" || role != rbac.RoleOwner || liveSessions(t, d, owner) != 1 {
+		t.Fatalf("owner-by-role mutated: status=%q role=%q", u.Status, role)
+	}
+
+	// Owner by subject alone: an admin row whose subject equals ownerSub is never demoted.
+	adminID := login("sub-admin", "admin")
+	res, err = svc.ApplyOIDCBackchannel(ctx, auth.BackchannelEvent{Event: auth.BackchannelRoleChanged, Issuer: issuer, Subject: "sub-admin", Role: "user"}, "amdl", "sub-admin")
+	if err != nil || !res.Owner {
+		t.Fatalf("owner-by-sub: res=%+v err=%v", res, err)
+	}
+	if _, role := user(adminID); role != rbac.RoleAdmin {
+		t.Fatalf("owner-by-sub role changed to %q", role)
 	}
 }

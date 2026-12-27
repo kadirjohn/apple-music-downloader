@@ -2,6 +2,7 @@ package api
 
 import (
 	"errors"
+	"io"
 	"net/http"
 
 	"github.com/kadirjohn/amdl-platform/internal/auth"
@@ -10,6 +11,9 @@ import (
 // OIDCTxCookie binds an in-flight OIDC authorization transaction to the browser that
 // initiated it, preventing login CSRF on /auth/oidc/callback.
 const OIDCTxCookie = "platform_oidc_tx"
+
+// OIDCBackchannelPath receives signed IdP back-channel events.
+const OIDCBackchannelPath = "/auth/oidc/backchannel"
 
 func (s *Server) handleAuthProviders(w http.ResponseWriter, r *http.Request) {
 	if s.OIDC == nil {
@@ -108,6 +112,50 @@ func (s *Server) handleOIDCCallback(w http.ResponseWriter, r *http.Request) {
 
 	s.setSessionCookie(w, res.SessionToken, res.ExpiresAt)
 	http.Redirect(w, r, auth.SafeNextPath(nextPath), http.StatusFound)
+}
+
+// handleOIDCBackchannel applies a signed IdP event (session revocation, account
+// disable/enable/delete, app or role change) to the linked local account.
+func (s *Server) handleOIDCBackchannel(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	if s.OIDC == nil {
+		writeError(w, r, http.StatusNotFound, "not_found", humanMessage("not_found"))
+		return
+	}
+	body, err := io.ReadAll(io.LimitReader(r.Body, auth.BackchannelMaxBodyBytes+1))
+	if err != nil {
+		writeError(w, r, http.StatusBadRequest, "bad_request", humanMessage("bad_request"))
+		return
+	}
+	if len(body) > auth.BackchannelMaxBodyBytes {
+		writeError(w, r, http.StatusRequestEntityTooLarge, "payload_too_large", "İstek gövdesi çok büyük.")
+		return
+	}
+	ev, err := s.OIDC.VerifyBackchannel(r.Header.Get("X-OIDC-Timestamp"), r.Header.Get("X-OIDC-Signature"), body)
+	if err != nil {
+		if errors.Is(err, auth.ErrBackchannelInvalid) {
+			s.log.Warn("oidc backchannel rejected", "request_id", requestIDFrom(r.Context()), "reason", "invalid_payload")
+			writeError(w, r, http.StatusBadRequest, "bad_request", humanMessage("bad_request"))
+			return
+		}
+		s.log.Warn("oidc backchannel rejected", "request_id", requestIDFrom(r.Context()), "reason", "unauthorized")
+		writeError(w, r, http.StatusUnauthorized, "unauthenticated", humanMessage("unauthenticated"))
+		return
+	}
+	res, err := s.Auth.ApplyOIDCBackchannel(r.Context(), ev, s.OIDC.AppID(), s.OIDC.OwnerSub())
+	if err != nil {
+		s.log.Error("oidc backchannel apply failed", "request_id", requestIDFrom(r.Context()), "event", ev.Event, "error", err)
+		writeError(w, r, http.StatusInternalServerError, "internal_error", humanMessage("internal_error"))
+		return
+	}
+	s.log.Info("oidc backchannel applied",
+		"request_id", requestIDFrom(r.Context()),
+		"event", ev.Event,
+		"matched", res.Matched,
+		"owner", res.Owner,
+		"action", res.Action,
+		"revoked_sessions", res.RevokedSessions)
+	writeJSON(w, r, http.StatusOK, map[string]any{"status": "ok", "matched": res.Matched})
 }
 
 func oidcErrorReason(err error) string {

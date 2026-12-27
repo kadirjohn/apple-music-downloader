@@ -280,6 +280,12 @@ func requireCSRF(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
+		// The IdP back-channel is a server-to-server call authenticated by an HMAC
+		// signature, not by a cookie, so a stray cookie on it must not trip CSRF.
+		if r.URL.Path == OIDCBackchannelPath {
+			next.ServeHTTP(w, r)
+			return
+		}
 		// API clients authenticate with a session cookie, so a same-site cookie plus a
 		// matching header token is required for every mutation.
 		sess := sessionFrom(r.Context())

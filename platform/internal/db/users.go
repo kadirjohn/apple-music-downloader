@@ -233,6 +233,32 @@ func (d *DB) UpdateUserRoleStatus(ctx context.Context, id domain.UserID, roleID 
 	return nil
 }
 
+// SetUserStatusTx sets a user's account status inside a caller's transaction.
+func SetUserStatusTx(ctx context.Context, tx DBTX, id domain.UserID, status string) error {
+	res, err := tx.ExecContext(ctx,
+		`UPDATE users SET status = ?, updated_at = ? WHERE id = ?`, status, NowMS(), id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// SetUserRoleTx sets a user's role inside a caller's transaction.
+func SetUserRoleTx(ctx context.Context, tx DBTX, id domain.UserID, roleID domain.RoleID) error {
+	res, err := tx.ExecContext(ctx,
+		`UPDATE users SET role_id = ?, updated_at = ? WHERE id = ?`, roleID, NowMS(), id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
 // ListUsers returns a page of users plus the total count.
 func (d *DB) ListUsers(ctx context.Context, limit, offset int) ([]domain.User, int, error) {
 	var total int

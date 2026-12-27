@@ -120,6 +120,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/platform/v1/auth/providers", s.handleAuthProviders)
 	mux.HandleFunc("GET /api/platform/v1/auth/oidc/start", s.handleOIDCStart)
 	mux.HandleFunc("GET /auth/oidc/callback", s.handleOIDCCallback)
+	// Server-to-server IdP events; authenticated by HMAC, exempt from cookie CSRF.
+	mux.HandleFunc("POST "+OIDCBackchannelPath, s.handleOIDCBackchannel)
 	mux.HandleFunc("POST /api/platform/v1/auth/login", s.handleLogin)
 	mux.HandleFunc("POST /api/platform/v1/auth/logout", requireAuth(s.handleLogout))
 	mux.HandleFunc("GET /api/platform/v1/auth/me", s.handleMe)

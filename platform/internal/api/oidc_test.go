@@ -1,12 +1,15 @@
 package api_test
 
 import (
+	"bytes"
 	"context"
 	"crypto"
+	"crypto/hmac"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"math/big"
 	"net/http"
@@ -14,6 +17,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -261,4 +265,254 @@ func TestOIDCHTTPFlowEndToEnd(t *testing.T) {
 			t.Fatalf("sensitive query parameter leaked into access log: %s", entry.Path)
 		}
 	}
+}
+
+func TestOIDCBackchannelHTTP(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	d, _, err := db.Open(ctx, filepath.Join(t.TempDir(), "oidc-bc.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+	authSvc := auth.NewService(d, 24*time.Hour, nil)
+	if ok, err := authSvc.Bootstrap(ctx, "owner", "owner-password-123"); err != nil || !ok {
+		t.Fatalf("bootstrap: %v %v", ok, err)
+	}
+
+	const issuer = "https://id.kadirca.com"
+	const secret = "client-secret-bc"
+	const ownerSub = "owner-sub-xyz"
+	ownerSubFile := filepath.Join(t.TempDir(), "owner_id")
+	if err := os.WriteFile(ownerSubFile, []byte(ownerSub+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	oidcClient, err := auth.NewOIDCClient(auth.OIDCConfig{
+		Issuer: issuer, ClientID: "amdl", ClientSecret: secret,
+		RedirectURL: "https://music.kadirca.com/auth/oidc/callback", OwnerSubFile: ownerSubFile,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	app := httptest.NewServer(api.NewServer(api.Server{DB: d, Auth: authSvc, OIDC: oidcClient}).Handler())
+	t.Cleanup(app.Close)
+	noOIDC := httptest.NewServer(api.NewServer(api.Server{DB: d, Auth: authSvc}).Handler())
+	t.Cleanup(noOIDC.Close)
+
+	login := func(sub, role string) (userID, token string) {
+		t.Helper()
+		res, err := authSvc.LoginWithOIDC(ctx, auth.OIDCClaims{
+			Issuer: issuer, Subject: sub, Email: sub + "@example.com", Name: sub, Role: role, Apps: []string{"amdl"},
+		}, "amdl", ownerSub)
+		if err != nil {
+			t.Fatalf("login %s: %v", sub, err)
+		}
+		return res.Principal.UserID, res.SessionToken
+	}
+	type sendOpts struct {
+		base      string
+		ts        string
+		sig       string
+		rawBody   []byte
+		cookie    string
+		skipSign  bool
+		badSecret bool
+	}
+	send := func(payload map[string]any, o sendOpts) (*http.Response, map[string]any) {
+		t.Helper()
+		body := o.rawBody
+		if body == nil {
+			body, _ = json.Marshal(payload)
+		}
+		ts := o.ts
+		if ts == "" {
+			ts = strconv.FormatInt(time.Now().Unix(), 10)
+		}
+		sig := o.sig
+		if sig == "" && !o.skipSign {
+			key := secret
+			if o.badSecret {
+				key = "wrong"
+			}
+			mac := hmac.New(sha256.New, []byte(key))
+			mac.Write([]byte(ts + "."))
+			mac.Write(body)
+			sig = "sha256=" + hex.EncodeToString(mac.Sum(nil))
+		}
+		base := o.base
+		if base == "" {
+			base = app.URL
+		}
+		req, _ := http.NewRequest(http.MethodPost, base+"/auth/oidc/backchannel", bytes.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-OIDC-Timestamp", ts)
+		if sig != "" {
+			req.Header.Set("X-OIDC-Signature", sig)
+		}
+		if o.cookie != "" {
+			req.AddCookie(&http.Cookie{Name: api.SessionCookie, Value: o.cookie})
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		var out map[string]any
+		_ = json.NewDecoder(resp.Body).Decode(&out)
+		return resp, out
+	}
+	ev := func(event, sub string, extra map[string]any) map[string]any {
+		m := map[string]any{"event": event, "issuer": issuer, "subject": sub, "role": "user", "state": "active", "allowed_apps": []string{"start", "amdl"}}
+		for k, v := range extra {
+			m[k] = v
+		}
+		return m
+	}
+	authenticated := func(token string) bool {
+		t.Helper()
+		req, _ := http.NewRequest(http.MethodGet, app.URL+"/api/platform/v1/auth/me", nil)
+		req.AddCookie(&http.Cookie{Name: api.SessionCookie, Value: token})
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		var body struct {
+			Authenticated bool `json:"authenticated"`
+		}
+		_ = json.NewDecoder(resp.Body).Decode(&body)
+		return body.Authenticated
+	}
+	status := func(id string) (string, string) {
+		t.Helper()
+		u, err := d.UserByID(ctx, domain.UserID(id))
+		if err != nil {
+			t.Fatal(err)
+		}
+		role, _ := d.RoleName(ctx, u.RoleID)
+		return u.Status, role
+	}
+
+	friendID, friendTok := login("sub-friend", "user")
+
+	// OIDC disabled -> 404.
+	if resp, _ := send(ev("sessions_revoked", "sub-friend", nil), sendOpts{base: noOIDC.URL}); resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("no oidc status = %d", resp.StatusCode)
+	}
+
+	// Signature failures -> 401, nothing changes.
+	stale := strconv.FormatInt(time.Now().Add(-5*time.Minute).Unix(), 10)
+	for name, o := range map[string]sendOpts{
+		"missing":      {skipSign: true},
+		"wrong secret": {badSecret: true},
+		"malformed":    {sig: "sha256=zz"},
+		"replay":       {ts: stale},
+	} {
+		resp, body := send(ev("sessions_revoked", "sub-friend", nil), o)
+		if resp.StatusCode != http.StatusUnauthorized {
+			t.Fatalf("%s: status = %d", name, resp.StatusCode)
+		}
+		if resp.Header.Get("Cache-Control") != "no-store" {
+			t.Fatalf("%s: cache-control = %q", name, resp.Header.Get("Cache-Control"))
+		}
+		if strings.Contains(strings.ToLower(toJSON(body)), "signature") || strings.Contains(strings.ToLower(toJSON(body)), "timestamp") {
+			t.Fatalf("%s: error body leaks detail: %v", name, body)
+		}
+	}
+	if !authenticated(friendTok) {
+		t.Fatal("session revoked by an unauthenticated request")
+	}
+
+	// Payload validation -> 400.
+	if resp, _ := send(ev("sessions_revoked", "sub-friend", map[string]any{"issuer": "https://evil.example"}), sendOpts{}); resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("issuer mismatch status = %d", resp.StatusCode)
+	}
+	if resp, _ := send(ev("password_changed", "sub-friend", nil), sendOpts{}); resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("unknown event status = %d", resp.StatusCode)
+	}
+	if resp, _ := send(nil, sendOpts{rawBody: []byte("{not json")}); resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("bad json status = %d", resp.StatusCode)
+	}
+	big := append([]byte(`{"event":"sessions_revoked","pad":"`), bytes.Repeat([]byte("a"), 17<<10)...)
+	big = append(big, []byte(`"}`)...)
+	if resp, _ := send(nil, sendOpts{rawBody: big}); resp.StatusCode != http.StatusRequestEntityTooLarge {
+		t.Fatalf("oversized body status = %d", resp.StatusCode)
+	}
+
+	// Unknown subject -> 200 matched:false.
+	if resp, body := send(ev("user_disabled", "nobody", nil), sendOpts{}); resp.StatusCode != http.StatusOK || body["status"] != "ok" || body["matched"] != false {
+		t.Fatalf("unknown subject: %d %v", resp.StatusCode, body)
+	}
+
+	// sessions_revoked, sent with a stray session cookie and no CSRF header: CSRF must
+	// not intercept the server-to-server call, and the session dies.
+	resp, body := send(ev("sessions_revoked", "sub-friend", nil), sendOpts{cookie: friendTok})
+	if resp.StatusCode != http.StatusOK || body["matched"] != true {
+		t.Fatalf("sessions_revoked: %d %v", resp.StatusCode, body)
+	}
+	if authenticated(friendTok) {
+		t.Fatal("session still valid after sessions_revoked")
+	}
+
+	// user_disabled suspends + revokes; user_enabled restores.
+	_, friendTok = login("sub-friend", "user")
+	if resp, _ := send(ev("user_disabled", "sub-friend", map[string]any{"state": "inactive"}), sendOpts{}); resp.StatusCode != http.StatusOK {
+		t.Fatalf("user_disabled status = %d", resp.StatusCode)
+	}
+	if st, _ := status(friendID); st != "suspended" || authenticated(friendTok) {
+		t.Fatalf("user_disabled: status=%q", st)
+	}
+	if resp, _ := send(ev("user_enabled", "sub-friend", nil), sendOpts{}); resp.StatusCode != http.StatusOK {
+		t.Fatalf("user_enabled status = %d", resp.StatusCode)
+	}
+	if st, _ := status(friendID); st != "enabled" {
+		t.Fatalf("user_enabled: status=%q", st)
+	}
+
+	// apps_changed without amdl revokes.
+	_, friendTok = login("sub-friend", "user")
+	send(ev("apps_changed", "sub-friend", map[string]any{"allowed_apps": []string{"start", "amdl"}}), sendOpts{})
+	if !authenticated(friendTok) {
+		t.Fatal("apps_changed with amdl revoked the session")
+	}
+	send(ev("apps_changed", "sub-friend", map[string]any{"allowed_apps": []string{"start"}}), sendOpts{})
+	if authenticated(friendTok) {
+		t.Fatal("apps_changed without amdl kept the session")
+	}
+
+	// role_changed: admin applied + revoke; owner clamped to user.
+	_, friendTok = login("sub-friend", "user")
+	send(ev("role_changed", "sub-friend", map[string]any{"role": "admin"}), sendOpts{})
+	if _, role := status(friendID); role != rbac.RoleAdmin || authenticated(friendTok) {
+		t.Fatalf("role_changed admin: role=%q", role)
+	}
+	send(ev("role_changed", "sub-friend", map[string]any{"role": "owner"}), sendOpts{})
+	if _, role := status(friendID); role != rbac.RoleUser {
+		t.Fatalf("role_changed owner clamp: role=%q", role)
+	}
+
+	// Owner protection.
+	ownerID, ownerTok := login(ownerSub, "owner")
+	for _, e := range []map[string]any{
+		ev("user_disabled", ownerSub, nil),
+		ev("user_deleted", ownerSub, nil),
+		ev("role_changed", ownerSub, map[string]any{"role": "user"}),
+		ev("apps_changed", ownerSub, map[string]any{"allowed_apps": []string{}}),
+	} {
+		if resp, body := send(e, sendOpts{}); resp.StatusCode != http.StatusOK || body["matched"] != true {
+			t.Fatalf("owner %v: %d %v", e["event"], resp.StatusCode, body)
+		}
+		if st, role := status(ownerID); st != "enabled" || role != rbac.RoleOwner || !authenticated(ownerTok) {
+			t.Fatalf("owner %v mutated: status=%q role=%q", e["event"], st, role)
+		}
+	}
+	send(ev("sessions_revoked", ownerSub, nil), sendOpts{})
+	if authenticated(ownerTok) {
+		t.Fatal("owner session survived sessions_revoked")
+	}
+}
+
+func toJSON(v any) string {
+	b, _ := json.Marshal(v)
+	return string(b)
 }

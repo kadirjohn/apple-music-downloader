@@ -477,6 +477,112 @@ func (s *Service) LoginWithOIDC(ctx context.Context, claims OIDCClaims, expected
 	}, nil
 }
 
+// BackchannelResult summarizes what an IdP back-channel event changed locally.
+type BackchannelResult struct {
+	// Matched reports whether a local account is linked to the event's subject.
+	Matched bool
+	// Owner reports whether the matched account is protected as the owner.
+	Owner bool
+	// Action names the change applied: "none", "revoke_sessions", "suspend",
+	// "enable" or "set_role:<role>".
+	Action string
+	// RevokedSessions counts sessions revoked by this event.
+	RevokedSessions int64
+}
+
+// ApplyOIDCBackchannel applies a verified IdP back-channel event to the local account
+// linked to (ev.Issuer, ev.Subject). An unknown subject is not an error: the event is
+// idempotently acknowledged with Matched=false.
+//
+// Invariants enforced:
+//   - The owner (role owner, or subject == ownerSub) never loses its role and is never
+//     suspended; only sessions_revoked / consent_revoked revoke its sessions.
+//   - role_changed maps only "admin" to admin and everything else to user — never owner.
+//   - Every status/role change and its session revocation share one transaction.
+func (s *Service) ApplyOIDCBackchannel(ctx context.Context, ev BackchannelEvent, expectedApp, ownerSub string) (BackchannelResult, error) {
+	issuer := strings.TrimRight(strings.TrimSpace(ev.Issuer), "/")
+	sub := strings.TrimSpace(ev.Subject)
+	if issuer == "" || sub == "" {
+		return BackchannelResult{}, ErrBackchannelInvalid
+	}
+	ownerSub = strings.TrimSpace(ownerSub)
+	expectedApp = strings.ToLower(strings.TrimSpace(expectedApp))
+
+	res := BackchannelResult{Action: "none"}
+	err := s.DB.WriteTx(ctx, func(tx *sql.Tx) error {
+		user, err := db.UserByOIDCTx(ctx, tx, issuer, sub)
+		if errors.Is(err, db.ErrNotFound) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		res.Matched = true
+		roleName, err := db.RoleNameTx(ctx, tx, user.RoleID)
+		if err != nil {
+			return err
+		}
+		res.Owner = roleName == rbac.RoleOwner ||
+			(ownerSub != "" && subtle.ConstantTimeCompare([]byte(sub), []byte(ownerSub)) == 1)
+
+		revoke := func() error {
+			n, err := s.DB.RevokeUserSessions(ctx, tx, user.ID, "")
+			res.RevokedSessions = n
+			return err
+		}
+
+		if res.Owner {
+			switch ev.Event {
+			case BackchannelSessionsRevoked, BackchannelConsentRevoked:
+				res.Action = "revoke_sessions"
+				return revoke()
+			}
+			return nil
+		}
+
+		switch ev.Event {
+		case BackchannelSessionsRevoked, BackchannelConsentRevoked, BackchannelUserDeleted:
+			res.Action = "revoke_sessions"
+			return revoke()
+		case BackchannelUserDisabled:
+			if err := db.SetUserStatusTx(ctx, tx, user.ID, "suspended"); err != nil {
+				return err
+			}
+			res.Action = "suspend"
+			return revoke()
+		case BackchannelUserEnabled:
+			res.Action = "enable"
+			return db.SetUserStatusTx(ctx, tx, user.ID, "enabled")
+		case BackchannelAppsChanged:
+			if expectedApp != "" && oidcAppsContain(ev.AllowedApps, expectedApp) {
+				return nil
+			}
+			res.Action = "revoke_sessions"
+			return revoke()
+		case BackchannelRoleChanged:
+			target := rbac.RoleUser
+			if strings.ToLower(strings.TrimSpace(ev.Role)) == rbac.RoleAdmin {
+				target = rbac.RoleAdmin
+			}
+			roleID, err := db.RoleIDByNameTx(ctx, tx, target)
+			if err != nil {
+				return err
+			}
+			if err := db.SetUserRoleTx(ctx, tx, user.ID, roleID); err != nil {
+				return err
+			}
+			res.Action = "set_role:" + target
+			return revoke()
+		default:
+			return ErrBackchannelInvalid
+		}
+	})
+	if err != nil {
+		return BackchannelResult{}, err
+	}
+	return res, nil
+}
+
 func (s *Service) createOIDCUserTx(ctx context.Context, tx *sql.Tx, issuer, sub, email, name string, roleID domain.RoleID) (domain.User, error) {
 	base := deriveOIDCUsername(email, name)
 	for attempt := 0; attempt < 25; attempt++ {

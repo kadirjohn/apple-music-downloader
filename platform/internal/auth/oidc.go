@@ -6,12 +6,14 @@ import (
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/elliptic"
+	"crypto/hmac"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha256"
 	"crypto/sha512"
 	"crypto/subtle"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -21,6 +23,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -33,6 +36,12 @@ var (
 	ErrOIDCTokenInvalid = errors.New("auth: oidc id_token invalid")
 	ErrOIDCExchange     = errors.New("auth: oidc token exchange failed")
 	ErrOIDCDiscovery    = errors.New("auth: oidc discovery failed")
+
+	// ErrBackchannelUnauthorized covers a missing, malformed, stale or wrong
+	// back-channel signature. Callers must not tell the sender which one it was.
+	ErrBackchannelUnauthorized = errors.New("auth: oidc backchannel unauthorized")
+	// ErrBackchannelInvalid covers an authentic request whose payload is unusable.
+	ErrBackchannelInvalid = errors.New("auth: oidc backchannel payload invalid")
 )
 
 const (
@@ -43,6 +52,24 @@ const (
 	oidcJWKSMinRefreshWait = 10 * time.Second
 	oidcClockSkew          = 60 * time.Second
 	oidcMaxResponseBytes   = 1 << 20
+
+	// BackchannelMaxBodyBytes caps a back-channel event body.
+	BackchannelMaxBodyBytes = 16 << 10
+	// backchannelMaxSkew bounds how far X-OIDC-Timestamp may drift from now, which is
+	// also the replay window for a captured request.
+	backchannelMaxSkew   = 120 * time.Second
+	backchannelSigPrefix = "sha256="
+)
+
+// Back-channel event names sent by the IdP.
+const (
+	BackchannelSessionsRevoked = "sessions_revoked"
+	BackchannelConsentRevoked  = "consent_revoked"
+	BackchannelUserDisabled    = "user_disabled"
+	BackchannelUserEnabled     = "user_enabled"
+	BackchannelUserDeleted     = "user_deleted"
+	BackchannelRoleChanged     = "role_changed"
+	BackchannelAppsChanged     = "apps_changed"
 )
 
 // OIDCConfig configures an Authorization Code + PKCE OpenID Connect client.
@@ -191,6 +218,72 @@ func (c *OIDCClient) OwnerSub() string {
 		return ""
 	}
 	return strings.TrimSpace(string(data))
+}
+
+// BackchannelEvent is a verified, validated IdP back-channel event.
+type BackchannelEvent struct {
+	Event       string   `json:"event"`
+	Issuer      string   `json:"issuer"`
+	Subject     string   `json:"subject"`
+	Role        string   `json:"role"`
+	State       string   `json:"state"`
+	AllowedApps []string `json:"allowed_apps"`
+}
+
+func knownBackchannelEvent(ev string) bool {
+	switch ev {
+	case BackchannelSessionsRevoked, BackchannelConsentRevoked, BackchannelUserDisabled,
+		BackchannelUserEnabled, BackchannelUserDeleted, BackchannelRoleChanged, BackchannelAppsChanged:
+		return true
+	default:
+		return false
+	}
+}
+
+// VerifyBackchannel authenticates an IdP back-channel request and decodes its event.
+//
+// The signature is HMAC-SHA256 keyed with the client secret over
+// timestampHeader + "." + body, sent as "sha256=<64 lowercase hex>". The timestamp is
+// Unix seconds and must be within ±120s of now. Authentication failures return
+// ErrBackchannelUnauthorized; an authentic but unusable payload (bad JSON, foreign
+// issuer, empty subject, unknown event) returns ErrBackchannelInvalid. The returned
+// event carries the canonical issuer and a trimmed subject.
+func (c *OIDCClient) VerifyBackchannel(timestampHeader, signatureHeader string, body []byte) (BackchannelEvent, error) {
+	ts, err := strconv.ParseInt(timestampHeader, 10, 64)
+	if err != nil || timestampHeader == "" || timestampHeader[0] == '+' || timestampHeader[0] == '-' {
+		return BackchannelEvent{}, ErrBackchannelUnauthorized
+	}
+	now := c.now().Unix()
+	if diff := now - ts; diff > int64(backchannelMaxSkew/time.Second) || diff < -int64(backchannelMaxSkew/time.Second) {
+		return BackchannelEvent{}, ErrBackchannelUnauthorized
+	}
+	got, ok := strings.CutPrefix(signatureHeader, backchannelSigPrefix)
+	if !ok || len(got) != sha256.Size*2 {
+		return BackchannelEvent{}, ErrBackchannelUnauthorized
+	}
+	mac := hmac.New(sha256.New, []byte(c.clientSecret))
+	mac.Write([]byte(timestampHeader))
+	mac.Write([]byte("."))
+	mac.Write(body)
+	want := hex.EncodeToString(mac.Sum(nil))
+	// Comparing the lowercase hex forms also rejects uppercase signatures.
+	if !hmac.Equal([]byte(got), []byte(want)) {
+		return BackchannelEvent{}, ErrBackchannelUnauthorized
+	}
+
+	var ev BackchannelEvent
+	if err := json.Unmarshal(body, &ev); err != nil {
+		return BackchannelEvent{}, ErrBackchannelInvalid
+	}
+	if strings.TrimRight(ev.Issuer, "/") != c.issuer {
+		return BackchannelEvent{}, ErrBackchannelInvalid
+	}
+	ev.Subject = strings.TrimSpace(ev.Subject)
+	if ev.Subject == "" || !knownBackchannelEvent(ev.Event) {
+		return BackchannelEvent{}, ErrBackchannelInvalid
+	}
+	ev.Issuer = c.issuer
+	return ev, nil
 }
 
 // SafeNextPath returns next when it is a safe relative path on this origin, else "/".

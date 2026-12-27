@@ -16,6 +16,7 @@ export function DownloadDock() {
   const rows = items.filter((d) => !shown.has(d.trackId))
   const several = rows.length > 1
   const done = rows.filter((d) => d.stage === 'done').length
+  const running = rows.some((d) => d.stage !== 'done' && d.stage !== 'handed_off')
   return (
     <>
       {/* Said once, at the end. Announcing every step of the progress would never stop. */}
@@ -26,7 +27,7 @@ export function DownloadDock() {
         <section className="dock" aria-label="İndirmeler">
           {several && (
             <button type="button" className="dock-head" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
-              {done < rows.length ? <Equalizer /> : <IconCheck size={16} />}
+              {running ? <Equalizer /> : <IconCheck size={16} />}
               {rows.length} indirme
               {done > 0 && <span className="count">{done} tamam</span>}
               <IconChevronRight size={16} />
@@ -47,10 +48,10 @@ export function DownloadDock() {
 
 function Row({ d }: { d: Download }) {
   const { cancel, collect, dismiss, start } = useDownloads()
-  const over = d.stage === 'done' || d.stage === 'failed'
+  const over = d.stage === 'done' || d.stage === 'handed_off' || d.stage === 'failed'
   return (
     <div className="pub-item" data-stage={d.stage}>
-      <Cover title={d.title} level={levelOf(d)} />
+      <Cover title={d.title} level={levelOf(d)} settled={d.stage === 'done'} />
       <div className="meta">
         <span className="title">{d.title}</span>
         <span className={d.stage === 'failed' ? 'sub err' : 'sub'}>{progressLine(d)}</span>
@@ -71,6 +72,7 @@ function Row({ d }: { d: Download }) {
           size="sm"
           variant="ghost"
           iconOnly
+          disabled={d.stage === 'saving'}
           icon={<IconX size={15} />}
           aria-label={over ? `${d.title}: kapat` : `${d.title}: iptal`}
           onClick={() => (over ? dismiss(d.id) : void cancel(d))}

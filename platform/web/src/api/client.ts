@@ -178,6 +178,11 @@ export interface RequestSnapshot {
   queue_position?: number | null
   jobs_ahead?: number
   eta?: ETA | null
+  /** 0–1 live server-side acquisition progress while state is `processing`. */
+  progress?: number
+  progress_stage?: string
+  /** The file's size, once it has been prepared. */
+  bytes?: number
   waiting_reason?: string
   next_eligible_at?: string | null
   availability?: { available_until?: string | null; grant_endpoint?: string }

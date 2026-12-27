@@ -14,9 +14,14 @@ import { useDownloads, type Download } from './DownloadsProvider'
  */
 export function Ring({ progress }: { progress?: number }) {
   const unknown = progress === undefined
-  const clamped = unknown ? 0.25 : Math.min(1, Math.max(0.02, progress))
+  const clamped = unknown ? 0.25 : Math.min(1, Math.max(0, progress))
   return (
-    <svg className={unknown ? 'ring is-unknown' : 'ring'} viewBox="0 0 20 20" aria-hidden="true" style={{ '--p': clamped } as CSSProperties}>
+    <svg
+      className={unknown ? 'ring is-unknown' : clamped === 0 ? 'ring is-zero' : 'ring'}
+      viewBox="0 0 20 20"
+      aria-hidden="true"
+      style={{ '--p': clamped } as CSSProperties}
+    >
       <circle cx="10" cy="10" r="7.5" />
       <circle cx="10" cy="10" r="7.5" pathLength="1" />
     </svg>
@@ -24,19 +29,20 @@ export function Ring({ progress }: { progress?: number }) {
 }
 
 /** Live-updating progress ring whose props stay stable across ticks so GlassSwap never re-blurs it. */
-function LiveRing({ trackId, mode }: { trackId: string; mode: 'preparing' | 'receiving' }) {
+function LiveRing({ trackId }: { trackId: string }) {
   const { forTrack } = useDownloads()
-  const d = forTrack(trackId)
-  const p = d && (mode === 'receiving' || (mode === 'preparing' && d.progress !== undefined && d.progress > 0)) ? d.progress : undefined
-  return <Ring progress={p} />
+  return <Ring progress={progressView(forTrack(trackId)).fraction ?? undefined} />
 }
 
 const LABEL: Record<Download['stage'], string> = {
   queued: 'Sırada',
   preparing: 'Hazırlanıyor',
   ready: 'Dosyayı al',
+  connecting: 'Bağlanıyor',
   receiving: 'İniyor',
+  saving: 'Kaydediliyor',
   done: 'İndirildi',
+  handed_off: 'Tarayıcı indiriyor',
   failed: 'Yeniden dene',
 }
 
@@ -45,7 +51,7 @@ function stageText(stage?: string): string {
     case 'resolving':
       return 'Apple Music bağlantısı kuruluyor'
     case 'downloading':
-      return 'Apple Music’ten indiriliyor'
+      return 'Apple Music’ten hazırlanıyor'
     case 'decrypting':
       return 'Ses çözülüyor'
     case 'packaging':
@@ -55,67 +61,74 @@ function stageText(stage?: string): string {
   }
 }
 
-/** Combined 0–1 progress across server acquisition (0–0.72) and browser transfer (0.72–1). */
-export function overallProgress(d: Download | undefined): number | undefined {
-  if (!d) return undefined
+/** Everything the page says about one download, so no two parts of it can disagree. */
+export interface ProgressView {
+  /** The meter is on screen. */
+  busy: boolean
+  /** Its heading. */
+  badge: string
+  /**
+   * Bytes received on this device ÷ the file's size, in whole percent steps. Null while
+   * that cannot be said. The server's own preparation is never counted in it.
+   */
+  fraction: number | null
+  /** Where the cover's water stands; undefined when it is simply a cover. */
+  level: number | undefined
+  /** The line of text under the button. */
+  note: string
+}
+
+export function progressView(d: Download | undefined, isAsking = false): ProgressView {
+  const idle: ProgressView = { busy: false, badge: '', fraction: null, level: undefined, note: '' }
+  const waiting = { ...idle, busy: true, level: 0 }
+  if (isAsking) return { ...waiting, badge: 'İsteniyor' }
+  if (!d) return idle
   switch (d.stage) {
-    case 'preparing':
-      return d.progress !== undefined ? Math.min(0.72, Math.max(0.03, d.progress * 0.72)) : undefined
+    case 'queued': {
+      const ahead = (d.position ?? 1) - 1
+      const place = ahead > 0 ? `Sırada · önünde ${ahead} parça var` : 'Sırada · birazdan başlıyor'
+      const note = d.etaSeconds ? `${place} · yaklaşık ${roughly(d.etaSeconds)}` : `${place}, hazır olunca kendiliğinden iner`
+      return { ...waiting, badge: 'Sırada', note }
+    }
+    case 'preparing': {
+      const what = stageText(d.progressStage)
+      return { ...waiting, badge: what, note: d.etaSeconds ? `${what} · yaklaşık ${roughly(d.etaSeconds)}` : what }
+    }
     case 'ready':
-      return 0.74
-    case 'receiving':
-      return d.progress !== undefined ? 0.74 + 0.26 * Math.min(1, Math.max(0, d.progress)) : 0.82
+      return { ...idle, note: d.expiresInSeconds ? `Hazır · ${roughly(d.expiresInSeconds)} içinde alınmalı` : 'Hazır · cihaza aktarılabilir' }
+    case 'connecting':
+      return { ...waiting, badge: 'Bağlanıyor', fraction: 0, note: 'Bağlanıyor…' }
+    case 'receiving': {
+      const received = d.received ?? 0
+      const total = d.bytes ?? 0
+      const badge = 'Cihaza aktarılıyor'
+      if (!total || received > total) {
+        // More than announced means the size was wrong: the water stays at the top rather than falling.
+        return { ...waiting, badge, level: total ? 1 : 0, note: `${formatBytes(received)} indi` }
+      }
+      const percent = Math.floor((Math.max(0, received) * 100) / total)
+      const amount = received ? ` · ${formatBytes(received)} / ${formatBytes(total)}` : ''
+      return { busy: true, badge, fraction: percent / 100, level: percent / 100, note: `Cihaza iniyor${amount} · %${percent}` }
+    }
+    case 'saving':
+      return { busy: true, badge: 'Kaydediliyor', fraction: 1, level: 1, note: 'Kaydediliyor' }
     case 'done':
-      return 1
-    default:
-      return undefined
+      return { ...idle, fraction: 1, level: 1, note: d.note ?? 'İndirilenlere kaydedildi' }
+    case 'handed_off':
+      return { ...idle, note: 'Tarayıcı indiriyor; indirme listesinden izlenir' }
+    case 'failed':
+      return { ...idle, note: d.problem ?? 'İndirilemedi' }
   }
 }
 
 /** What stands under the button while something is happening, or nothing. */
 export function progressLine(d: Download | undefined): string {
-  if (!d) return ''
-  switch (d.stage) {
-    case 'queued': {
-      const ahead = (d.position ?? 1) - 1
-      const place = ahead > 0 ? `Sırada · önünde ${ahead} parça var` : 'Sırada · birazdan başlıyor'
-      return d.etaSeconds ? `${place} · yaklaşık ${roughly(d.etaSeconds)}` : `${place}, hazır olunca kendiliğinden iner`
-    }
-    case 'preparing': {
-      const what = stageText(d.progressStage)
-      if (d.progress !== undefined && d.progress > 0) {
-        return `${what} · %${Math.round(d.progress * 100)}`
-      }
-      return d.etaSeconds ? `${what} · yaklaşık ${roughly(d.etaSeconds)}` : what
-    }
-    case 'ready':
-      return d.expiresInSeconds ? `Hazır · ${roughly(d.expiresInSeconds)} içinde alınmalı` : 'Hazır · cihaza aktarılıyor'
-    case 'receiving': {
-      const pct = d.progress !== undefined ? ` · %${Math.round(d.progress * 100)}` : ''
-      return d.received ? `Cihaza iniyor · ${formatBytes(d.received)}${d.bytes ? ` / ${formatBytes(d.bytes)}` : ''}${pct}` : 'Cihaza aktarılıyor'
-    }
-    case 'done':
-      return d.note ?? 'İndirilenlere kaydedildi'
-    case 'failed':
-      return d.problem ?? 'İndirilemedi'
-  }
+  return progressView(d).note
 }
 
 /** The level a track's cover stands at: undefined when it is simply a cover. */
 export function levelOf(d: Download | undefined, asking = false): number | undefined {
-  if (!d) return asking ? 0 : undefined
-  switch (d.stage) {
-    case 'queued':
-      return 0.05
-    case 'preparing':
-      return 0.08 + 0.56 * (d.progress ?? 0.12)
-    case 'ready':
-      return 0.68
-    case 'receiving':
-      return 0.68 + 0.32 * (d.progress ?? 0.35)
-    default:
-      return undefined
-  }
+  return progressView(d, asking).level
 }
 
 /** What a track's button says and does at this moment. */
@@ -123,11 +136,12 @@ function useAction(wanted: Wanted | null) {
   const { start, collect, forTrack, asking, saved, exportSaved } = useDownloads()
   const d = wanted ? forTrack(wanted.trackId) : undefined
   const isAsking = wanted !== null && asking.has(wanted.trackId)
-  const waiting = isAsking || d?.stage === 'queued' || d?.stage === 'preparing' || d?.stage === 'receiving'
+  const waiting = isAsking || progressView(d).busy
+  const over = d?.stage === 'done' || d?.stage === 'handed_off'
   const copy = wanted ? saved(wanted) : undefined
 
   function press() {
-    if (!wanted || waiting || d?.stage === 'done') return
+    if (!wanted || waiting || over) return
     if (d?.stage === 'ready') void collect(d)
     else if (copy) void exportSaved(copy.key).then((ok) => (ok ? undefined : start(wanted)))
     else void start(wanted)
@@ -135,17 +149,12 @@ function useAction(wanted: Wanted | null) {
 
   // Keep the button label stable per stage so GlassSwap plays its blur morph once on
   // stage transitions instead of continuously re-blurring on every percentage tick.
-  let label = isAsking ? 'İsteniyor' : d ? LABEL[d.stage] : copy ? 'Cihazdan indir' : 'İndir'
-  if (d?.stage === 'preparing') {
-    label = d.progressStage === 'downloading' ? 'İndiriliyor' : 'Hazırlanıyor'
-  }
+  const label = isAsking ? 'İsteniyor' : d ? LABEL[d.stage] : copy ? 'Cihazdan indir' : 'İndir'
 
   const icon = isAsking ? (
     <Ring />
-  ) : d?.stage === 'receiving' && wanted ? (
-    <LiveRing trackId={wanted.trackId} mode="receiving" />
-  ) : d?.stage === 'preparing' && wanted && d.progress !== undefined && d.progress > 0 ? (
-    <LiveRing trackId={wanted.trackId} mode="preparing" />
+  ) : (d?.stage === 'connecting' || d?.stage === 'receiving' || d?.stage === 'saving') && wanted ? (
+    <LiveRing trackId={wanted.trackId} />
   ) : waiting ? (
     <Equalizer />
   ) : d?.stage === 'done' ? (
@@ -163,37 +172,30 @@ export function GlassProgressBar({ wanted }: { wanted: Wanted | null }) {
   const { forTrack, asking } = useDownloads()
   const d = wanted ? forTrack(wanted.trackId) : undefined
   const isAsking = wanted !== null && asking.has(wanted.trackId)
-  const active = isAsking || (d !== undefined && (d.stage === 'queued' || d.stage === 'preparing' || d.stage === 'ready' || d.stage === 'receiving'))
-  if (!active) return null
+  const { busy, badge, fraction } = progressView(d, isAsking)
+  if (!busy) return null
 
-  const pctValue = d?.stage === 'preparing' || d?.stage === 'receiving' ? overallProgress(d) : d?.stage === 'ready' ? 0.74 : undefined
-  const indeterminate = pctValue === undefined
-  const pct = indeterminate ? 0 : Math.round(pctValue * 100)
-  const badge = isAsking
-    ? 'İsteniyor'
-    : d?.stage === 'queued'
-      ? 'Sırada'
-      : d?.stage === 'preparing'
-        ? stageText(d.progressStage)
-        : d?.stage === 'ready'
-          ? 'Hazır'
-          : 'Cihaza aktarılıyor'
+  const pct = fraction === null ? undefined : Math.round(fraction * 100)
 
   return (
-    <div className="glass-progress" role="progressbar" aria-label={badge} aria-valuemin={0} aria-valuemax={100} aria-valuenow={indeterminate ? undefined : pct}>
+    <div className="glass-progress" role="progressbar" aria-label={badge} aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct}>
       <div className="glass-progress-meta">
         <span className="glass-progress-stage">
           <span className={`glass-progress-dot ${d?.stage === 'queued' || isAsking ? 'is-queued' : 'is-active'}`} aria-hidden="true" />
           {badge}
         </span>
-        <span className="glass-progress-pct">{indeterminate ? '…' : `%${pct}`}</span>
+        <span className="glass-progress-pct">{pct === undefined ? '…' : `%${pct}`}</span>
       </div>
       <div className="glass-progress-track" data-glass-host="">
         <GlassLayer surface="hybrid" swell={false} optics={PROGRESS_OPTICS} />
-        <div
-          className={indeterminate ? 'glass-progress-fill is-indeterminate' : 'glass-progress-fill'}
-          style={indeterminate ? undefined : ({ '--pct': `${pct}%` } as CSSProperties)}
-        />
+        <div className="glass-progress-clip">
+          {/* Keyed, so the indeterminate sweep never shrinks into 0% and looks like a step back. */}
+          <div
+            key={pct === undefined ? 'indeterminate' : 'measured'}
+            className={pct === undefined ? 'glass-progress-fill is-indeterminate' : 'glass-progress-fill'}
+            style={pct === undefined ? undefined : ({ '--pct': `${pct}%` } as CSSProperties)}
+          />
+        </div>
       </div>
     </div>
   )
@@ -221,7 +223,7 @@ export function DownloadButton({ wanted, disabled }: { wanted: Wanted | null; di
       >
         {label}
       </Button>
-      {d && (d.stage === 'queued' || d.stage === 'preparing' || d.stage === 'receiving') && (
+      {d && (d.stage === 'queued' || d.stage === 'preparing' || d.stage === 'connecting' || d.stage === 'receiving') && (
         <Button variant="glass" size="lg" iconOnly icon={<IconX />} aria-label="İptal" title="İptal" onClick={() => void cancel(d)} />
       )}
     </>
@@ -247,14 +249,14 @@ export function DownloadNote({ wanted }: { wanted: Wanted | null }) {
 
 /** The same action beside a search result, as an icon. */
 export function QuickDownload({ wanted }: { wanted: Wanted }) {
-  const { d, waiting, press, label, icon } = useAction(wanted)
+  const { waiting, press, label, icon } = useAction(wanted)
   return (
     <Button
       variant="ghost"
       iconOnly
       icon={icon}
       aria-label={`${wanted.title}: ${label}`}
-      title={d ? progressLine(d) : label}
+      title={label}
       aria-busy={waiting || undefined}
       onClick={press}
     />

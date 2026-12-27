@@ -9,6 +9,7 @@ import (
 
 	"github.com/kadirjohn/amdl-platform/internal/db"
 	"github.com/kadirjohn/amdl-platform/internal/domain"
+	"github.com/kadirjohn/amdl-platform/internal/queue"
 )
 
 // The request snapshot decides whether the UI shows a download button, so it must
@@ -80,6 +81,53 @@ func TestRequestSnapshotIgnoresRemovedLibraryLocation(t *testing.T) {
 	dto := srv.requestSnapshot(httptest.NewRequest("GET", "/requests", nil), req)
 	if _, ok := dto["availability"]; ok {
 		t.Fatalf("a removed copy must not be offered: %v", dto["availability"])
+	}
+}
+
+// A member watching a running job must be told it is being prepared, and how big the
+// file is once known: the stored request state stays `queued` while a worker holds it.
+func TestRequestSnapshotReportsLivePreparationAndSize(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	d, _, err := db.Open(ctx, filepath.Join(t.TempDir(), "snap3.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+
+	seedSnapshotFixture(t, d)
+	for _, q := range []string{
+		`UPDATE requests SET state = 'queued' WHERE id = 'req_snap'`,
+		`UPDATE assets SET bytes = 4096 WHERE id = 'ast_snap'`,
+		`INSERT INTO acquisition_jobs (id,asset_id,sponsor_user_id,enqueue_seq,state,next_attempt_at,created_at,updated_at)
+		 VALUES ('job_snap','ast_snap','usr_snap',1,'running',0,0,0)`,
+		`INSERT INTO job_requests (job_id,request_id,attached_at) VALUES ('job_snap','req_snap',0)`,
+	} {
+		if _, err := d.SQL.Exec(q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	req, err := d.RequestByID(ctx, "req_snap")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tracker := queue.NewProgressTracker()
+	srv := &Server{DB: d, Now: func() time.Time { return time.Now().UTC() }, Progress: tracker}
+	httpReq := httptest.NewRequest("GET", "/requests", nil)
+
+	idle := srv.requestSnapshot(httpReq, req)
+	if idle["state"] != domain.RequestQueued || idle["progress_stage"] != nil {
+		t.Fatalf("without a live worker the stored state stands, got %v", idle)
+	}
+	if idle["bytes"] != int64(4096) {
+		t.Fatalf("known size must be reported, got %v", idle["bytes"])
+	}
+
+	tracker.Set("job_snap", 0.4, "decrypting")
+	live := srv.requestSnapshot(httpReq, req)
+	if live["state"] != domain.RequestProcessing || live["progress"] != 0.4 || live["progress_stage"] != "decrypting" {
+		t.Fatalf("live preparation must be reported, got state=%v progress=%v stage=%v",
+			live["state"], live["progress"], live["progress_stage"])
 	}
 }
 

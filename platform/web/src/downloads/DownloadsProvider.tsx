@@ -21,9 +21,9 @@ import { fetchFile, handToBrowser } from './transfer'
 
 /** A request as this tab sees it: what the server says, plus the transfer happening here. */
 export interface Download extends Omit<Remote, 'phase'> {
-  stage: 'queued' | 'preparing' | 'ready' | 'receiving' | 'done' | 'failed'
-  /** 0–1 while receiving, when the size is known. */
-  progress?: number
+  /** `handed_off`: the browser's own download manager has it, out of this page's sight. */
+  stage: 'queued' | 'preparing' | 'ready' | 'connecting' | 'receiving' | 'saving' | 'done' | 'handed_off' | 'failed'
+  /** Bytes on this device so far; `bytes` is the whole, when known. */
   received?: number
   /** Why it failed. */
   problem?: string
@@ -72,6 +72,9 @@ export function useDownloads(): Downloads {
  * been fetched. A larger one that will not be kept here goes straight to the disk.
  */
 const THROUGH_PAGE = 200 * 1024 * 1024
+
+/** How often to look while everything left is held back: that can last for hours. */
+const HELD_POLL = 10_000
 
 const KEEP = 'amdl-guest-keep'
 const MINE = 'amdl-collect'
@@ -238,7 +241,9 @@ export function DownloadsProvider({ backend, children }: { backend: Backend; chi
 
   // Depends on a boolean, not on the list: a new list must not re-arm the timer, or every
   // answer would cause the next question.
-  const waiting = remote.some((r) => r.phase === 'queued' || r.phase === 'preparing')
+  const pending = remote.filter((r) => r.phase === 'queued' || r.phase === 'preparing')
+  const waiting = pending.length > 0
+  const pace = pending.every((r) => r.held) ? HELD_POLL : backend.pollMs
   useEffect(() => {
     if (closed) return
     void refresh()
@@ -258,11 +263,11 @@ export function DownloadsProvider({ backend, children }: { backend: Backend; chi
     let timer = 0
     const arm = () => {
       // A phone in a pocket asks far less often.
-      timer = window.setTimeout(() => void refresh().then(arm), document.hidden ? 20_000 : backend.pollMs)
+      timer = window.setTimeout(() => void refresh().then(arm), document.hidden ? 20_000 : pace)
     }
     arm()
     return () => window.clearTimeout(timer)
-  }, [waiting, closed, backend, refresh])
+  }, [waiting, closed, pace, refresh])
 
   // -- getting the file --------------------------------------------------------
 
@@ -272,16 +277,30 @@ export function DownloadsProvider({ backend, children }: { backend: Backend; chi
       const abort = new AbortController()
       transfers.current.set(item.id, abort)
       const { id } = item
-      const base: Download = { ...item, stage: 'receiving', problem: undefined }
+      // Nothing of an earlier attempt, or of the server's own progress, belongs to this one.
+      const base: Download = {
+        ...item,
+        stage: 'connecting',
+        progress: undefined,
+        received: undefined,
+        problem: undefined,
+        note: undefined,
+        again: undefined,
+      }
       patch(id, base)
       try {
         const size = item.bytes ?? 0
         const { url } = await backend.grant(id)
+        // Cancelled while the grant was on its way.
+        if (abort.signal.aborted) {
+          patch(id, null)
+          return
+        }
 
         if (size > THROUGH_PAGE && (!keepRef.current || size > MAX_DEVICE_BYTES)) {
           handToBrowser(url)
           forget(id)
-          patch(id, { ...base, stage: 'done', note: 'Tarayıcı indiriyor; indirme listesinden izlenir' })
+          patch(id, { ...base, stage: 'handed_off' })
           return
         }
 
@@ -293,18 +312,21 @@ export function DownloadsProvider({ backend, children }: { backend: Backend; chi
             const now = performance.now()
             if (now - shown < 100 && received !== total) return
             shown = now
-            patch(id, { ...base, received, bytes: total || size || undefined, progress: total ? received / total : undefined })
+            patch(id, { ...base, stage: 'receiving', received, bytes: total || size || undefined })
           },
           abort.signal,
         )
 
-        const wantsKeep = keepRef.current
-        const note = wantsKeep ? await store(item, blob, filename) : undefined
-        rememberBlob(item, blob, filename, wantsKeep && !note)
+        // The person's copy first: keeping one here as well must not hold it back.
         exportBlob(blob, filename)
         forget(id)
         const again = () => void exportBlob(blob, filename)
-        patch(id, { ...base, stage: 'done', progress: 1, received: blob.size, bytes: blob.size, note, again })
+        const whole: Download = { ...base, stage: 'done', received: blob.size, bytes: blob.size, again }
+        const wantsKeep = keepRef.current
+        if (wantsKeep) patch(id, { ...whole, stage: 'saving' })
+        const note = wantsKeep ? await store(item, blob, filename) : undefined
+        rememberBlob(item, blob, filename, wantsKeep && !note)
+        patch(id, { ...whole, note })
       } catch (err) {
         forget(id)
         if (abort.signal.aborted) {
@@ -334,7 +356,7 @@ export function DownloadsProvider({ backend, children }: { backend: Backend; chi
 
   // A finished row stays long enough to save the file again, and has then said it all.
   useEffect(() => {
-    const done = [...local.values()].filter((d) => d.stage === 'done')
+    const done = [...local.values()].filter((d) => d.stage === 'done' || d.stage === 'handed_off')
     if (done.length === 0) return
     const timer = window.setTimeout(() => done.forEach((d) => patch(d.id, null)), 12_000)
     return () => window.clearTimeout(timer)
@@ -395,7 +417,8 @@ export function DownloadsProvider({ backend, children }: { backend: Backend; chi
       if (local.has(r.id) || r.phase === 'gone' || r.phase === 'failed') continue
       // A member's prepared files are on their own page; here is what this tab is doing.
       if (r.phase === 'ready' && backend.kind === 'member' && !mine.current.has(r.id)) continue
-      list.push({ ...r, stage: r.phase })
+      // One this tab is about to fetch is already connecting: no frame in between.
+      list.push({ ...r, stage: r.phase === 'ready' && mine.current.has(r.id) ? 'connecting' : r.phase })
     }
     return list
   }, [local, remote, backend])

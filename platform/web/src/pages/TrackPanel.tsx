@@ -65,7 +65,7 @@ export function TrackPanel({
         if (e.key === 'Escape') onClose?.()
       }}
     >
-      <Cover title={track.title} src={track.artwork_url} level={levelOf(item, downloads.asking.has(track.track_id))} name={coverName} />
+      <Cover title={track.title} src={track.artwork_url} level={levelOf(item, downloads.asking.has(track.track_id))} settled={item?.stage === 'done'} name={coverName} />
       <div style={{ minWidth: 0 }}>
         <Heading>{track.title}</Heading>
         <div className="who">{track.artist}</div>

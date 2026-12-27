@@ -148,7 +148,9 @@ export function DeviceLibrary({ home }: { home: string }) {
               </span>
               <div className="glass-progress-track" data-glass-host="" aria-hidden="true">
                 <GlassLayer surface="hybrid" swell={false} optics={METER_OPTICS} />
-                <div className="glass-progress-fill" style={{ '--pct': `${usedPct}%` } as CSSProperties} />
+                <div className="glass-progress-clip">
+                  <div className="glass-progress-fill" style={{ '--pct': `${usedPct}%` } as CSSProperties} />
+                </div>
               </div>
             </div>
           )}

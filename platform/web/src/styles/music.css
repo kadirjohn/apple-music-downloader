@@ -61,25 +61,42 @@
 .cover.is-filling {
   --fill: var(--level, 0);
   color: var(--text);
-  transition: --fill 700ms var(--ease);
+  /* Updates arrive ten times a second; the water follows them without running ahead. */
+  transition: --fill 180ms linear;
 }
 .cover.is-filling .cover-wet {
   /* Two waves wide and twice as tall as the tile; moved up by the fill, and sideways by
      exactly one wave, so the surface never jumps. */
   -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 200' preserveAspectRatio='none'%3E%3Cpath d='M0 6Q25 0 50 6T100 6T150 6T200 6V200H0Z'/%3E%3C/svg%3E") 0 0 / 200% 200% no-repeat;
   mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 200' preserveAspectRatio='none'%3E%3Cpath d='M0 6Q25 0 50 6T100 6T150 6T200 6V200H0Z'/%3E%3C/svg%3E") 0 0 / 200% 200% no-repeat;
-  -webkit-mask-position: 0 calc((var(--fill) * 1.08 - 1) * 100%);
-  mask-position: 0 calc((var(--fill) * 1.08 - 1) * 100%);
+  /* The surface swings 3% either side of its middle: 0 is wholly dry, 1 wholly full, and
+     0.5 stands at half the tile. */
+  -webkit-mask-position: 0 calc((var(--fill) * 1.06 - 0.97) * 100%);
+  mask-position: 0 calc((var(--fill) * 1.06 - 0.97) * 100%);
   animation: wave 1.8s linear infinite;
 }
 @keyframes wave {
   to {
-    -webkit-mask-position: 100% calc((var(--fill) * 1.08 - 1) * 100%);
-    mask-position: 100% calc((var(--fill) * 1.08 - 1) * 100%);
+    -webkit-mask-position: 100% calc((var(--fill) * 1.06 - 0.97) * 100%);
+    mask-position: 100% calc((var(--fill) * 1.06 - 0.97) * 100%);
   }
 }
 .cover.is-filling .cover-ink {
   mix-blend-mode: normal;
+}
+/* All here: hold for a moment, then uncover the artwork. A drawn cover is already itself. */
+.cover.has-artwork.is-filling.is-settled .cover-wet {
+  animation:
+    wave 1.8s linear infinite,
+    cover-settle 400ms var(--ease) 600ms forwards;
+}
+.cover.has-artwork.is-filling.is-settled .cover-dry {
+  animation: cover-settle 400ms var(--ease) 600ms forwards;
+}
+@keyframes cover-settle {
+  to {
+    opacity: 0;
+  }
 }
 
 /* Four bars of an equaliser: the sign that something is being prepared or played. */
@@ -1051,8 +1068,11 @@
 .ring circle:last-child {
   stroke-dasharray: 1;
   stroke-dashoffset: calc(1 - var(--p));
-  transition: stroke-dashoffset 280ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: stroke-dashoffset 180ms linear;
   will-change: stroke-dashoffset;
+}
+.ring.is-zero circle:last-child {
+  opacity: 0;
 }
 .ring.is-unknown {
   animation: spin 0.85s linear infinite;
@@ -1667,18 +1687,22 @@
   border: 1px solid var(--border);
   background: color-mix(in srgb, var(--surface-2) 76%, transparent);
   backdrop-filter: blur(14px);
+}
+/* Clips the sweep; the glass host itself must never hide its overflow. */
+.glass-progress-clip {
+  position: absolute;
+  inset: 2px;
+  z-index: 2;
   overflow: hidden;
+  border-radius: var(--radius-pill);
 }
 .glass-progress-fill {
-  position: relative;
-  z-index: 2;
   height: 100%;
   width: var(--pct, 0%);
-  min-width: 10px;
   border-radius: var(--radius-pill);
   background: linear-gradient(90deg, var(--accent), var(--accent-bright));
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 0 12px color-mix(in srgb, var(--accent-bright) 48%, transparent);
-  transition: width 320ms var(--ease);
+  transition: width 180ms linear;
 }
 .glass-progress-fill.is-indeterminate {
   width: 34%;

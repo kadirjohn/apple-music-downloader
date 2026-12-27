@@ -318,6 +318,7 @@ export function PublicHome() {
                     title={r.title}
                     src={r.artwork_url}
                     level={levelOf(downloads.forTrack(r.track_id), downloads.asking.has(r.track_id))}
+                    settled={downloads.forTrack(r.track_id)?.stage === 'done'}
                     name={leaving === r.track_id ? 'active-cover' : undefined}
                   />
                   <span className="meta">

@@ -91,6 +91,9 @@ func (s *Server) requestSnapshot(r *http.Request, req domain.Request) map[string
 	}
 	if a, err := s.DB.AssetByID(ctx, req.AssetID); err == nil {
 		dto["profile_id"] = a.ProfileID
+		if a.Bytes > 0 {
+			dto["bytes"] = a.Bytes
+		}
 	}
 
 	// Any live web-compatible location makes the request downloadable, whichever
@@ -146,6 +149,15 @@ func (s *Server) attachQueueInfo(ctx context.Context, dto map[string]any, req do
 	if err != nil {
 		dto["queue_position"] = nil
 		return
+	}
+	// A worker holding the job does not change the stored request state, so the live
+	// tracker is what says it is being processed, as in the guest projection.
+	if prog, active := s.Progress.Get(job.ID); active {
+		dto["state"] = domain.RequestProcessing
+		dto["progress"] = prog.Fraction
+		if prog.Stage != "" {
+			dto["progress_stage"] = prog.Stage
+		}
 	}
 	eligible, err := s.DB.EligibleJobs(ctx, s.Now(), 1000)
 	if err == nil {

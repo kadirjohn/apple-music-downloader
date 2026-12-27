@@ -9,7 +9,7 @@ import { Cover, setAmbience } from '../components/Cover'
 import { IconCheck, IconDownload, IconSend, IconShare } from '../components/icons'
 import { Toggle } from '../components/Toggle'
 import { ErrorBanner, RadioCards, Skeleton, StateBadge, TagList, clockDuration, formatBytes } from '../components/ui'
-import { DownloadButton, DownloadNote, levelOf } from '../downloads/DownloadButton'
+import { DownloadButton, DownloadNote, GlassProgressBar, levelOf } from '../downloads/DownloadButton'
 import { useDownloads } from '../downloads/DownloadsProvider'
 import { shareTrack } from '../share'
 import { webChoice } from './Search'
@@ -52,7 +52,8 @@ export function Track() {
   }, [trackId])
 
   // Once its file has been made, the server knows its format and size; show them.
-  const finished = downloads.forTrack(trackId)?.stage === 'done'
+  const stage = downloads.forTrack(trackId)?.stage
+  const finished = stage === 'done' || stage === 'handed_off'
   useEffect(() => {
     if (finished) catalogApi.track(trackId).then(setTrack, () => undefined)
   }, [finished, trackId])
@@ -70,7 +71,7 @@ export function Track() {
   return (
     <>
       <div className="track-hero">
-        <Cover title={track.title} src={track.artwork_url} level={levelOf(item, downloads.asking.has(track.track_id))} />
+        <Cover title={track.title} src={track.artwork_url} level={levelOf(item, downloads.asking.has(track.track_id))} settled={item?.stage === 'done'} />
         <div style={{ minWidth: 0 }}>
           <h1>{track.title}</h1>
           <div className="who">{track.artist}</div>
@@ -110,6 +111,7 @@ export function Track() {
               }
             />
           </div>
+          {way === 'web' && <GlassProgressBar wanted={wanted} />}
           {way === 'web' && <DownloadNote wanted={wanted} />}
           {!track.source_mapped && <span className="badge warn">Kaynak eşleşmesi yok</span>}
           <TagList tags={track.tags} />

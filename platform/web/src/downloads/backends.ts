@@ -25,6 +25,8 @@ export interface Remote extends Wanted {
   id: string
   /** `gone`: nothing is left to do with it here (cancelled, expired, sent elsewhere). */
   phase: 'queued' | 'preparing' | 'ready' | 'failed' | 'gone'
+  /** Waiting for something other than its turn: a cooldown, a retry, a pause. */
+  held?: boolean
   position?: number
   etaSeconds?: number
   /** 0–1 live server-side acquisition progress while `phase` is `preparing`. */
@@ -93,8 +95,12 @@ export function fromMember(r: RequestSnapshot): Remote {
           : r.state === 'failed' || r.state === 'denied'
             ? 'failed'
             : 'gone',
+    held: r.waiting_reason !== undefined && r.waiting_reason !== 'queue',
     position: r.queue_position ?? undefined,
     etaSeconds: r.eta?.high_seconds,
+    progress: r.progress,
+    progressStage: r.progress_stage,
+    bytes: r.bytes,
   }
 }
 
@@ -114,15 +120,14 @@ export const memberBackend: Backend = {
       // A request for Telegram is delivered there; this device has nothing to wait for.
       .filter((r) => r.delivery_preference !== 'telegram_first')
       .map(fromMember),
-  create: async (w, key) => ({
-    ...w,
-    ...fromMember(await requestsApi.create(w.trackId, w.profileId, 'web_download', true, key)),
-    title: w.title,
-    artist: w.artist,
-  }),
+  create: async (w, key) => {
+    const made = fromMember(await requestsApi.create(w.trackId, w.profileId, 'web_download', true, key))
+    return { ...w, ...made, title: w.title, artist: w.artist, bytes: made.bytes ?? w.bytes }
+  },
   cancel: requestsApi.cancel,
   grant: requestsApi.grant,
-  pollMs: 10_000,
+  // Only while something is waiting: the event stream carries no preparation stages.
+  pollMs: 1500,
   watch: onRequestsChanged,
 }
 

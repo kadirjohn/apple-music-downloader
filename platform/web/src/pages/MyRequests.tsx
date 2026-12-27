@@ -141,7 +141,8 @@ export function MyRequests() {
 function Row({ r, busy, onCancel, onRetry, onFallback }: { r: RequestSnapshot; busy: boolean; onCancel: () => void; onRetry: () => void; onFallback: () => void }) {
   const { items, collect } = useDownloads()
   const item = items.find((d) => d.id === r.request_id)
-  const receiving = item?.stage === 'receiving'
+  const receiving = item?.stage === 'connecting' || item?.stage === 'receiving' || item?.stage === 'saving'
+  const settled = item?.stage === 'done'
   // The server says what it can serve right now, whatever the mode; follow it.
   const canDownload = Boolean(r.availability?.grant_endpoint)
   // Its file was cleaned up. That is not a failure: the track can be prepared again.
@@ -149,7 +150,7 @@ function Row({ r, busy, onCancel, onRetry, onFallback }: { r: RequestSnapshot; b
   const canFallback = r.delivery_preference === 'telegram_first' && !canDownload && !FINISHED.includes(r.state)
   const waiting = r.waiting_reason && r.waiting_reason !== 'queue' ? (WAITING[r.waiting_reason] ?? 'Duraklatıldı') : ''
 
-  const line = receiving
+  const line = receiving || item?.stage === 'handed_off'
     ? progressLine(item)
     : r.queue_position
       ? `Sırada ${r.queue_position}.${r.eta ? ` · yaklaşık ${roughly(r.eta.high_seconds)}` : ''}`
@@ -161,7 +162,7 @@ function Row({ r, busy, onCancel, onRetry, onFallback }: { r: RequestSnapshot; b
 
   return (
     <div className="list-item">
-      <Cover title={r.title ?? '?'} level={receiving ? levelOf(item) : undefined} />
+      <Cover title={r.title ?? '?'} level={receiving || settled ? levelOf(item) : undefined} settled={settled} />
       <div className="grow">
         <div className="row" style={{ gap: 'var(--s-1) var(--s-2)' }}>
           <Link to={`/tracks/${r.track_id}`} className="truncate" style={{ fontWeight: 650, color: 'var(--text)' }}>

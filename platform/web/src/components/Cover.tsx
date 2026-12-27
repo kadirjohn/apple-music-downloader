@@ -12,6 +12,7 @@ export function Cover({
   title,
   src,
   level,
+  settled = false,
   className = '',
   name,
   ink,
@@ -20,6 +21,8 @@ export function Cover({
   /** Same-origin artwork endpoint; remote artwork URLs are never accepted here. */
   src?: string
   level?: number
+  /** The file is all here: the water holds for a moment, then fades off the artwork. */
+  settled?: boolean
   className?: string
   /** A view-transition name, for the cover that travels between a row and its panel. */
   name?: string
@@ -32,7 +35,7 @@ export function Cover({
   const showImage = Boolean(src && !failed)
   return (
     <div
-      className={`cover ${showImage ? 'has-artwork' : ''} ${filling ? 'is-filling' : ''} ${className}`}
+      className={`cover ${showImage ? 'has-artwork' : ''} ${filling ? 'is-filling' : ''} ${settled ? 'is-settled' : ''} ${className}`}
       aria-hidden="true"
       style={{ '--h': hueOf(title), '--level': level, viewTransitionName: name } as CSSProperties}
     >

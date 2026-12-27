@@ -1,0 +1,1252 @@
+openapi: 3.1.0
+info:
+  title: AMDL Platform API
+  version: 1.1.0
+  description: >-
+    Same-origin JSON REST plus an SSE stream. Session-cookie authenticated; every
+    mutation also requires the X-CSRF-Token header returned by /auth/me or
+    /auth/login. Errors carry a stable machine code. Paths mirror the router.
+servers:
+  - url: /api/platform/v1
+paths:
+  "/admin/amdl/status":
+    get:
+      summary: "Read-only engine diagnostics from an allow-list"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+        "401": { description: "No valid session" }
+        "403": { description: "Permission, rights or CSRF refusal" }
+  "/admin/audit":
+    get:
+      summary: "Read the append-only operator audit log"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+        "401": { description: "No valid session" }
+        "403": { description: "Permission, rights or CSRF refusal" }
+        "404": { description: "Not found" }
+  "/admin/deliveries/{delivery_id}":
+    get:
+      summary: "Delivery detail with its remote operations"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+        "401": { description: "No valid session" }
+        "403": { description: "Permission, rights or CSRF refusal" }
+        "404": { description: "Not found" }
+  "/admin/logs":
+    get:
+      summary: "Bounded in-memory access log tail (paths and statuses only)"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+        "401": { description: "No valid session" }
+        "403": { description: "Permission, rights or CSRF refusal" }
+        "404": { description: "Not found" }
+  "/admin/metrics/summary":
+    get:
+      summary: "Aggregated dashboard metric DTO"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+        "401": { description: "No valid session" }
+        "403": { description: "Permission, rights or CSRF refusal" }
+        "404": { description: "Not found" }
+  "/admin/providers/{provider_id}":
+    get:
+      summary: "Provider detail: limit policy, state, queue depth, recent events"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+        "401": { description: "No valid session" }
+        "403": { description: "Permission, rights or CSRF refusal" }
+        "404": { description: "Not found" }
+  "/admin/providers/{provider_id}/events":
+    get:
+      summary: "Rate-limit and error events for one provider"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+        "401": { description: "No valid session" }
+        "403": { description: "Permission, rights or CSRF refusal" }
+        "404": { description: "Not found" }
+  "/admin/requests/{request_id}":
+    get:
+      summary: "Request detail for operators, incl. queue position and deliveries"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+        "401": { description: "No valid session" }
+        "403": { description: "Permission, rights or CSRF refusal" }
+        "404": { description: "Not found" }
+  "/admin/users/{user_id}":
+    get:
+      summary: "User detail with role, limits, active requests and Telegram links"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+        "401": { description: "No valid session" }
+        "403": { description: "Permission, rights or CSRF refusal" }
+        "404": { description: "Not found" }
+  "/admin/assets":
+    get:
+      summary: "Asset registry with per-mode location health"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+        "401": { description: "No valid session" }
+        "403": { description: "Permission, rights or CSRF refusal" }
+  "/admin/assets/{asset_id}":
+    get:
+      summary: "Asset detail: source mapping and recoverable locations"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+        "401": { description: "No valid session" }
+        "403": { description: "Permission, rights or CSRF refusal" }
+  "/admin/assets/{asset_id}/check-health":
+    post:
+      summary: "Probe the asset's local locations"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+        "401": { description: "No valid session" }
+        "403": { description: "Permission, rights or CSRF refusal" }
+  "/admin/assets/{asset_id}/reconcile":
+    post:
+      summary: "Repair asset state from its actual locations"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+        "401": { description: "No valid session" }
+        "403": { description: "Permission, rights or CSRF refusal" }
+  "/admin/rights/policies/{policy_id}":
+    patch:
+      summary: "Review a rights policy as a new version"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+        "401": { description: "No valid session" }
+        "403": { description: "Permission, rights or CSRF refusal" }
+  "/admin/queue/{job_id}/priority":
+    post:
+      summary: "Set a bounded queue priority"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+        "401": { description: "No valid session" }
+        "403": { description: "Permission, rights or CSRF refusal" }
+  "/admin/queue/{job_id}/retry":
+    post:
+      summary: "Re-queue a waiting, paused or failed job"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+        "401": { description: "No valid session" }
+        "403": { description: "Permission, rights or CSRF refusal" }
+  "/admin/storage/cleanup-preview":
+    post:
+      summary: "List expired locations a cleanup would remove"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+        "401": { description: "No valid session" }
+        "403": { description: "Permission, rights or CSRF refusal" }
+  "/admin/storage/cleanup":
+    post:
+      summary: "Remove expired locations no grant or lease protects"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+        "401": { description: "No valid session" }
+        "403": { description: "Permission, rights or CSRF refusal" }
+  "/admin/tags/bulk-preview":
+    post:
+      summary: "Preview bulk tag changes"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+        "401": { description: "No valid session" }
+        "403": { description: "Permission, rights or CSRF refusal" }
+  "/admin/tags/bulk-apply":
+    post:
+      summary: "Apply bulk tag changes per track"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+        "401": { description: "No valid session" }
+        "403": { description: "Permission, rights or CSRF refusal" }
+  "/admin/tracks/{track_id}/source-mappings":
+    post:
+      summary: "Attach a verified source mapping"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+        "401": { description: "No valid session" }
+        "403": { description: "Permission, rights or CSRF refusal" }
+  "/admin/telegram/routes":
+    get:
+      summary: "List native delivery routes with their targets"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+        "401": { description: "No valid session" }
+        "403": { description: "Permission, rights or CSRF refusal" }
+    put:
+      summary: "Replace the routing table"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+        "401": { description: "No valid session" }
+        "403": { description: "Permission, rights or CSRF refusal" }
+  "/admin/assets/{asset_id}/restore":
+    post:
+      summary: "Rebuild an asset from an approved source"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+        "401": { description: "No valid session" }
+        "403": { description: "Permission, rights or CSRF refusal" }
+  "/admin/telegram/import-review":
+    post:
+      summary: "Review existing native attachments for authorized import"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+        "401": { description: "No valid session" }
+        "403": { description: "Permission, rights or CSRF refusal" }
+  "/admin/telegram/targets/{target_id}/test":
+    post:
+      summary: "Send an explicit admin test message to a target"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+        "401": { description: "No valid session" }
+        "403": { description: "Permission, rights or CSRF refusal" }
+  "/requests/{request_id}/retry":
+    post:
+      summary: "Retry the caller's own failed request"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+        "401": { description: "No valid session" }
+        "403": { description: "Permission, rights or CSRF refusal" }
+  "/requests/{request_id}/deliveries":
+    get:
+      summary: "Own delivery history"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+        "401": { description: "No valid session" }
+        "403": { description: "Permission, rights or CSRF refusal" }
+    post:
+      summary: "Request redelivery of a ready asset via another permitted mode"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+        "401": { description: "No valid session" }
+        "403": { description: "Permission, rights or CSRF refusal" }
+  "/admin/profiles":
+    get:
+      summary: "List quality profiles with their enabled flag"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+        "401": { description: "No valid session" }
+        "403": { description: "Permission, rights or CSRF refusal" }
+  "/admin/backups":
+    get:
+      summary: "Backup history or trigger a backup"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+        "401": { description: "No valid session" }
+        "403": { description: "Permission, rights or CSRF refusal" }
+    post:
+      summary: "Backup history or trigger a backup"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+        "401": { description: "No valid session" }
+        "403": { description: "Permission, rights or CSRF refusal" }
+  "/admin/backups/{backup_id}/restore-check":
+    post:
+      summary: "Validate a backup in isolation"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+        "401": { description: "No valid session" }
+        "403": { description: "Permission, rights or CSRF refusal" }
+  "/admin/dashboard":
+    get:
+      summary: "Queue provider cache delivery and user trends"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+        "401": { description: "No valid session" }
+        "403": { description: "Permission, rights or CSRF refusal" }
+  "/admin/deliveries/{delivery_id}/reconcile":
+    post:
+      summary: "Settle an uncertain delivery after operator inspection"
+      security:
+        - session: []
+      responses:
+        "200": { description: "Reconciled" }
+        "401": { description: "No valid session" }
+        "403": { description: "Permission, rights or CSRF refusal" }
+  "/admin/operations/uncertain":
+    get:
+      summary: "Uncertain remote operations awaiting reconciliation"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+        "401": { description: "No valid session" }
+        "403": { description: "Permission, rights or CSRF refusal" }
+  "/admin/deliveries":
+    get:
+      summary: "Deliveries including uncertain remote operations"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+        "401": { description: "No valid session" }
+        "403": { description: "Permission, rights or CSRF refusal" }
+  "/admin/ingest/uploads":
+    post:
+      summary: "Upload licensed audio as an authorized source (bounded multipart)"
+      description: >
+        Streams the file to private staging, verifies the container against the named
+        quality profile and records the track's approved source mapping. It does not
+        publish: the ordinary acquisition pipeline publishes when a request is made.
+        The track must already carry an approved rights policy — an upload cannot
+        create rights.
+      security:
+        - session: []
+      responses:
+        "201": { description: "Source recorded; measured facts returned" }
+        "400": { description: "Missing form fields or unreadable multipart body" }
+        "401": { description: "No valid session" }
+        "403": { description: "Permission, rights or CSRF refusal" }
+        "404": { description: "Unknown track or profile" }
+        "413": { description: "Body exceeds the upload ceiling" }
+        "415": { description: "Not an accepted audio container" }
+        "422": { description: "Container does not match the selected profile" }
+  "/admin/invites":
+    post:
+      summary: "Create a single-use invite"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+        "401": { description: "No valid session" }
+        "403": { description: "Permission, rights or CSRF refusal" }
+  "/admin/providers":
+    get:
+      summary: "Provider pacing state budget and recent limit events"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+        "401": { description: "No valid session" }
+        "403": { description: "Permission, rights or CSRF refusal" }
+  "/admin/providers/{provider_id}/limits":
+    put:
+      summary: "Set fixed or adaptive cooldown policy"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+        "401": { description: "No valid session" }
+        "403": { description: "Permission, rights or CSRF refusal" }
+  "/admin/providers/{provider_id}/pause":
+    post:
+      summary: "Pause a provider scope"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+        "401": { description: "No valid session" }
+        "403": { description: "Permission, rights or CSRF refusal" }
+  "/admin/providers/{provider_id}/resume":
+    post:
+      summary: "Resume a provider scope"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+        "401": { description: "No valid session" }
+        "403": { description: "Permission, rights or CSRF refusal" }
+  "/admin/queue":
+    get:
+      summary: "Acquisition backlog with watcher counts"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+        "401": { description: "No valid session" }
+        "403": { description: "Permission, rights or CSRF refusal" }
+  "/admin/queue/{job_id}":
+    get:
+      summary: "One acquisition job"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+        "401": { description: "No valid session" }
+        "403": { description: "Permission, rights or CSRF refusal" }
+  "/admin/queue/{job_id}/cancel":
+    post:
+      summary: "Cancel a job reporting affected watchers"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+        "401": { description: "No valid session" }
+        "403": { description: "Permission, rights or CSRF refusal" }
+  "/admin/queue/{job_id}/pause":
+    post:
+      summary: "Pause a job at a safe point"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+        "401": { description: "No valid session" }
+        "403": { description: "Permission, rights or CSRF refusal" }
+  "/admin/queue/{job_id}/resume":
+    post:
+      summary: "Resume a paused job"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+        "401": { description: "No valid session" }
+        "403": { description: "Permission, rights or CSRF refusal" }
+  "/admin/requests":
+    get:
+      summary: "All requests filterable by user and state"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+        "401": { description: "No valid session" }
+        "403": { description: "Permission, rights or CSRF refusal" }
+  "/admin/rights/policies":
+    get:
+      summary: "List or create rights policies"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+        "401": { description: "No valid session" }
+        "403": { description: "Permission, rights or CSRF refusal" }
+    post:
+      summary: "List or create rights policies"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+        "401": { description: "No valid session" }
+        "403": { description: "Permission, rights or CSRF refusal" }
+  "/admin/rights/policies/{policy_id}/revoke":
+    post:
+      summary: "Revoke a policy and stop new grants"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+        "401": { description: "No valid session" }
+        "403": { description: "Permission, rights or CSRF refusal" }
+  "/admin/settings/maintenance":
+    get:
+      summary: "Read or set the maintenance mode"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+        "401": { description: "No valid session" }
+        "403": { description: "Permission, rights or CSRF refusal" }
+    put:
+      summary: "Read or set the maintenance mode"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+        "401": { description: "No valid session" }
+        "403": { description: "Permission, rights or CSRF refusal" }
+  "/admin/storage/policy":
+    get:
+      summary: "Read or update the storage preset with CAS"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+        "401": { description: "No valid session" }
+        "403": { description: "Permission, rights or CSRF refusal" }
+    put:
+      summary: "Read or update the storage preset with CAS"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+        "401": { description: "No valid session" }
+        "403": { description: "Permission, rights or CSRF refusal" }
+  "/admin/storage/remote":
+    get:
+      summary: "Remote object store configuration and usage"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+        "401": { description: "No valid session" }
+        "403": { description: "Permission, rights or CSRF refusal" }
+  "/admin/storage/remote/test":
+    post:
+      summary: "Live connectivity probe of the object store"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+        "401": { description: "No valid session" }
+        "403": { description: "Permission, rights or CSRF refusal" }
+  "/admin/storage/usage":
+    get:
+      summary: "Ephemeral library and staging usage"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+        "401": { description: "No valid session" }
+        "403": { description: "Permission, rights or CSRF refusal" }
+  "/admin/telegram/bots":
+    get:
+      summary: "List or onboard bots with getMe verification"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+        "401": { description: "No valid session" }
+        "403": { description: "Permission, rights or CSRF refusal" }
+    post:
+      summary: "List or onboard bots with getMe verification"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+        "401": { description: "No valid session" }
+        "403": { description: "Permission, rights or CSRF refusal" }
+  "/admin/telegram/bots/{bot_id}":
+    patch:
+      summary: "Enable or disable a bot or change its modes"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+        "401": { description: "No valid session" }
+        "403": { description: "Permission, rights or CSRF refusal" }
+  "/admin/telegram/bots/{bot_id}/rotate-token":
+    post:
+      summary: "Rotate a token that must resolve to the same bot"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+        "401": { description: "No valid session" }
+        "403": { description: "Permission, rights or CSRF refusal" }
+  "/admin/telegram/targets":
+    get:
+      summary: "List or create chat targets"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+        "401": { description: "No valid session" }
+        "403": { description: "Permission, rights or CSRF refusal" }
+    post:
+      summary: "List or create chat targets"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+        "401": { description: "No valid session" }
+        "403": { description: "Permission, rights or CSRF refusal" }
+  "/admin/telegram/targets/{target_id}/verify":
+    post:
+      summary: "Re-verify a target with getChat"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+        "401": { description: "No valid session" }
+        "403": { description: "Permission, rights or CSRF refusal" }
+  "/admin/tracks":
+    get:
+      summary: "List the managed catalog"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+        "401": { description: "No valid session" }
+        "403": { description: "Permission, rights or CSRF refusal" }
+    post:
+      summary: "List the managed catalog"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+        "401": { description: "No valid session" }
+        "403": { description: "Permission, rights or CSRF refusal" }
+  "/admin/tracks/{track_id}":
+    patch:
+      summary: "Edit track metadata"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+        "401": { description: "No valid session" }
+        "403": { description: "Permission, rights or CSRF refusal" }
+  "/admin/tracks/{track_id}/tags":
+    get:
+      summary: "Read or replace a track hashtags"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+        "401": { description: "No valid session" }
+        "403": { description: "Permission, rights or CSRF refusal" }
+    put:
+      summary: "Read or replace a track hashtags"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+        "401": { description: "No valid session" }
+        "403": { description: "Permission, rights or CSRF refusal" }
+  "/admin/users":
+    get:
+      summary: "List users with roles and limits"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+        "401": { description: "No valid session" }
+        "403": { description: "Permission, rights or CSRF refusal" }
+  "/admin/users/{user_id}":
+    patch:
+      summary: "Change a user role or status"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+        "401": { description: "No valid session" }
+        "403": { description: "Permission, rights or CSRF refusal" }
+  "/admin/users/{user_id}/limits":
+    put:
+      summary: "Set per-user request limits"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+        "401": { description: "No valid session" }
+        "403": { description: "Permission, rights or CSRF refusal" }
+  "/auth/invite":
+    get:
+      summary: "Describe an invite (role and expiry) without consuming it"
+      description: >-
+        Unauthenticated: the invitee has no account yet. Returns only the role the
+        invite grants and when it expires, never the invite id, its creator or a
+        display note.
+      security: []
+      parameters:
+        - name: token
+          in: query
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: "OK" }
+        "400": { description: "Missing, unknown, consumed or expired invite" }
+  "/auth/invite/accept":
+    post:
+      summary: "Accept a single-use invite and start a session"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+        "401": { description: "No valid session" }
+        "403": { description: "Permission, rights or CSRF refusal" }
+  "/auth/login":
+    post:
+      summary: "Authenticate and start a session"
+      security: []
+      responses:
+        "200": { description: "OK" }
+        "401": { description: "No valid session" }
+        "403": { description: "Permission, rights or CSRF refusal" }
+  "/auth/logout":
+    post:
+      summary: "Revoke the current session"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+        "401": { description: "No valid session" }
+        "403": { description: "Permission, rights or CSRF refusal" }
+  "/auth/me":
+    get:
+      summary: "Current principal with permissions and delivery modes"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+        "401": { description: "No valid session" }
+        "403": { description: "Permission, rights or CSRF refusal" }
+  "/auth/oidc/start":
+    get:
+      summary: "Start OIDC Authorization Code + PKCE login redirect (optional provider=google hint)"
+      security: []
+      responses:
+        "302": { description: "Redirect to OIDC identity provider" }
+        "404": { description: "OIDC is not enabled" }
+  "/auth/providers":
+    get:
+      summary: "Public auth provider availability (OIDC enabled flag and label)"
+      security: []
+      responses:
+        "200": { description: "OK" }
+  "/auth/password/change":
+    post:
+      summary: "Change password and revoke other sessions"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+        "401": { description: "No valid session" }
+        "403": { description: "Permission, rights or CSRF refusal" }
+  "/catalog/resolve":
+    post:
+      summary: "Resolve a pasted link or id to a managed track, offline"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+        "401": { description: "No valid session" }
+        "403": { description: "Permission, rights or CSRF refusal" }
+  "/catalog/search":
+    get:
+      summary: "Search by text, hashtag, ISRC, track id or Apple Music link"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+        "401": { description: "No valid session" }
+        "403": { description: "Permission, rights or CSRF refusal" }
+  "/catalog/tracks/{track_id}":
+    get:
+      summary: "Track detail with real profile availability"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+        "401": { description: "No valid session" }
+        "403": { description: "Permission, rights or CSRF refusal" }
+  "/catalog/tracks/{track_id}/artwork":
+    get:
+      summary: "Same-origin authoritative album artwork (w=64..1200, default 640)"
+      security:
+        - session: []
+      responses:
+        "200": { description: "Verified JPEG, PNG or WebP image" }
+        "400": { description: "Invalid artwork width" }
+        "401": { description: "No valid session" }
+        "403": { description: "Permission refusal" }
+        "404": { description: "Track or artwork not found" }
+        "502": { description: "Apple artwork upstream unavailable or refused" }
+  "/catalog/tracks/{track_id}/profiles":
+    get:
+      summary: "Quality profiles and permitted delivery modes"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+        "401": { description: "No valid session" }
+        "403": { description: "Permission, rights or CSRF refusal" }
+  "/guest/session":
+    post:
+      summary: "Resume or mint the visitor session (same-origin JSON only)"
+      security: []
+      responses:
+        "200": { description: "Session established; returns csrf_token, expires_at, limits" }
+        "403": { description: "Guest access is disabled" }
+        "429": { description: "Session minting is rate limited" }
+  "/guest/search":
+    post:
+      summary: "Search the guest-visible catalogue or resolve one Apple track link"
+      security:
+        - guest: []
+      responses:
+        "200": { description: "Results visible to unauthenticated visitors" }
+        "401": { description: "Guest session expired" }
+        "403": { description: "Guest access disabled or CSRF mismatch" }
+        "429": { description: "Search is rate limited" }
+  "/guest/tracks/{track_id}":
+    get:
+      summary: "Read one guest-visible track, for a shared link"
+      security:
+        - guest: []
+      responses:
+        "200": { description: "The same shape as one search result" }
+        "403": { description: "Guest access is disabled" }
+        "404": { description: "Unknown or not open to guests (never distinguished)" }
+        "429": { description: "Shares the search rate limit" }
+  "/guest/tracks/{track_id}/artwork":
+    get:
+      summary: "Artwork only when the track passes the same guest eligibility check as search"
+      security:
+        - guest: []
+      responses:
+        "200": { description: "Verified JPEG, PNG or WebP image" }
+        "400": { description: "Invalid artwork width" }
+        "403": { description: "Guest access is disabled" }
+        "404": { description: "Unknown, ineligible or artwork-free track (never distinguished)" }
+        "429": { description: "Shares the search rate limit" }
+        "502": { description: "Apple artwork upstream unavailable or refused" }
+  "/guest/requests":
+    post:
+      summary: "Admit one guest request (Idempotency-Key required)"
+      security:
+        - guest: []
+      responses:
+        "201": { description: "Request admitted or joined an in-flight job" }
+        "401": { description: "Guest session expired" }
+        "404": { description: "Track is not guest-eligible" }
+        "409": { description: "Idempotency key reused with a different body" }
+        "429": { description: "Active or daily guest limit reached" }
+    get:
+      summary: "List this visitor's active and recently finished requests"
+      security:
+        - guest: []
+      responses:
+        "200": { description: "Owned requests only" }
+        "401": { description: "Guest session expired" }
+  "/guest/requests/{request_id}":
+    get:
+      summary: "Read one owned guest request's state, position and expiry"
+      security:
+        - guest: []
+      responses:
+        "200": { description: "Request snapshot" }
+        "404": { description: "Unknown or foreign request (never disclosed)" }
+  "/guest/requests/{request_id}/cancel":
+    post:
+      summary: "Cancel an owned guest request (idempotent)"
+      security:
+        - guest: []
+      responses:
+        "200": { description: "Cancelled state" }
+        "404": { description: "Unknown or foreign request" }
+  "/guest/requests/{request_id}/download-grant":
+    post:
+      summary: "Mint a short-lived, session-bound download permission"
+      security:
+        - guest: []
+      responses:
+        "200": { description: "One-time grant URL and expiry" }
+        "409": { description: "File is not ready" }
+        "410": { description: "File expired" }
+  "/guest/downloads/{grant}":
+    get:
+      summary: "Stream a guest file for an active grant (200/206/416)"
+      security: []
+      responses:
+        "200": { description: "Whole file" }
+        "206": { description: "Partial content" }
+        "404": { description: "Grant not found" }
+        "410": { description: "Grant or file expired" }
+    head:
+      summary: "Headers for a guest file; never counts as a delivery"
+      security: []
+      responses:
+        "200": { description: "Headers only" }
+        "410": { description: "Grant or file expired" }
+  "/admin/settings/access":
+    get:
+      summary: "Read the public-access policy, eligible track count and share link"
+      security:
+        - session: []
+      responses:
+        "200": { description: "Current policy and version" }
+        "403": { description: "Requires admin:users:manage" }
+    put:
+      summary: "Save the public-access policy under a version check"
+      security:
+        - session: []
+      responses:
+        "200": { description: "Stored policy with the new version" }
+        "400": { description: "Missing login_required or out-of-range value" }
+        "403": { description: "Requires admin:users:manage" }
+        "409": { description: "Version already changed" }
+  "/downloads/{grant}":
+    get:
+      summary: "Stream a granted download with one byte range"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+        "401": { description: "No valid session" }
+        "403": { description: "Permission, rights or CSRF refusal" }
+    head:
+      summary: "Stream a granted download with one byte range"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+        "401": { description: "No valid session" }
+        "403": { description: "Permission, rights or CSRF refusal" }
+  "/events":
+    get:
+      summary: "Server-sent events for the caller with durable replay"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+        "401": { description: "No valid session" }
+        "403": { description: "Permission, rights or CSRF refusal" }
+  "/healthz":
+    get:
+      summary: "Liveness probe"
+      security: []
+      responses:
+        "200": { description: "OK" }
+        "401": { description: "No valid session" }
+        "403": { description: "Permission, rights or CSRF refusal" }
+  "/me/data-deletion-request":
+    post:
+      summary: "Record a privacy or data-deletion request"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+        "401": { description: "No valid session" }
+        "403": { description: "Permission, rights or CSRF refusal" }
+  "/me/limits":
+    get:
+      summary: "Own limits and current usage"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+        "401": { description: "No valid session" }
+        "403": { description: "Permission, rights or CSRF refusal" }
+  "/me/telegram":
+    get:
+      summary: "Own active Telegram links and linkable bots"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+        "401": { description: "No valid session" }
+        "403": { description: "Permission, rights or CSRF refusal" }
+  "/me/telegram/link":
+    post:
+      summary: "Mint a one-use deep-link token for the authenticated user"
+      security:
+        - session: []
+      responses:
+        "201": { description: "Token minted; plaintext returned exactly once" }
+        "401": { description: "No valid session" }
+        "403": { description: "Permission, rights or CSRF refusal" }
+        "404": { description: "No linkable bot" }
+        "503": { description: "Telegram or vault not configured" }
+  "/me/telegram/unlink":
+    post:
+      summary: "Revoke own Telegram links, optionally for one bot"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+        "401": { description: "No valid session" }
+        "403": { description: "Permission, rights or CSRF refusal" }
+        "404": { description: "No active link" }
+  "/metrics":
+    get:
+      summary: "Prometheus text, internal network only"
+      security: []
+      responses:
+        "200": { description: "OK" }
+        "401": { description: "No valid session" }
+        "403": { description: "Permission, rights or CSRF refusal" }
+  "/readyz":
+    get:
+      summary: "Readiness with DB integrity and schema version"
+      security: []
+      responses:
+        "200": { description: "OK" }
+        "401": { description: "No valid session" }
+        "403": { description: "Permission, rights or CSRF refusal" }
+  "/requests":
+    get:
+      summary: "Create an idempotent request or list own requests"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+        "401": { description: "No valid session" }
+        "403": { description: "Permission, rights or CSRF refusal" }
+    post:
+      summary: "Create an idempotent request or list own requests"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+        "401": { description: "No valid session" }
+        "403": { description: "Permission, rights or CSRF refusal" }
+  "/requests/batch":
+    post:
+      summary: "Admit a bounded explicitly selected batch"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+        "401": { description: "No valid session" }
+        "403": { description: "Permission, rights or CSRF refusal" }
+  "/requests/{request_id}":
+    get:
+      summary: "One request with state queue position and ETA"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+        "401": { description: "No valid session" }
+        "403": { description: "Permission, rights or CSRF refusal" }
+  "/requests/{request_id}/cancel":
+    post:
+      summary: "Cancel the callers own request"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+        "401": { description: "No valid session" }
+        "403": { description: "Permission, rights or CSRF refusal" }
+  "/requests/{request_id}/deliveries":
+    get:
+      summary: "Delivery history for one request"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+        "401": { description: "No valid session" }
+        "403": { description: "Permission, rights or CSRF refusal" }
+  "/requests/{request_id}/download-grant":
+    post:
+      summary: "Mint a short-lived opaque download grant"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+        "401": { description: "No valid session" }
+        "403": { description: "Permission, rights or CSRF refusal" }
+  "/requests/{request_id}/fallback":
+    post:
+      summary: "Move a Telegram-first request to the authorized web path"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+        "401": { description: "No valid session" }
+        "403": { description: "Permission, rights or CSRF refusal" }
+  "/status":
+    get:
+      summary: "Public sanitized status and enabled delivery modes"
+      security: []
+      responses:
+        "200": { description: "OK" }
+        "401": { description: "No valid session" }
+        "403": { description: "Permission, rights or CSRF refusal" }
+  "/guest/suggestions":
+    get:
+      summary: "Apple Music catalog autocomplete suggestions for guests"
+      security: []
+      responses:
+        "200": { description: "OK" }
+  "/guest/live-search":
+    post:
+      summary: "Live Apple Music catalog search for guests"
+      security: []
+      responses:
+        "200": { description: "OK" }
+  "/guest/recognize":
+    post:
+      summary: "Shazam audio clip recognition for guests"
+      security: []
+      responses:
+        "200": { description: "OK" }
+  "/catalog/suggestions":
+    get:
+      summary: "Apple Music catalog autocomplete suggestions for members"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+  "/catalog/live-search":
+    get:
+      summary: "Live Apple Music catalog search for members"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+  "/catalog/recognize":
+    post:
+      summary: "Shazam audio clip recognition for members"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+  "/admin/engine/alac-repair":
+    get:
+      summary: "Read remote v2 ALAC repair settings and engine albums"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+    put:
+      summary: "Update remote v2 ALAC repair settings on the engine"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+  "/admin/engine/library/{kind}/{id}/repair-alac":
+    post:
+      summary: "Trigger remote v2 ALAC repair on an engine album or playlist"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+  "/admin/cloud/accounts":
+    get:
+      summary: "List Apple Music accounts configured on the engine"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+  "/admin/cloud/tracks":
+    get:
+      summary: "List Apple Music Cloud Library tracks"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+    patch:
+      summary: "Edit Cloud Library track metadata"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+    delete:
+      summary: "Delete Cloud Library tracks"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+  "/admin/cloud/uploads/file":
+    post:
+      summary: "Upload a local audio file to Apple Music Cloud Library"
+      security:
+        - session: []
+      responses:
+        "202": { description: "Accepted" }
+  "/admin/cloud/transfers/preview":
+    post:
+      summary: "Preview a cross-region Cloud Library transfer"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+  "/admin/cloud/transfers":
+    post:
+      summary: "Start a cross-region Cloud Library transfer job"
+      security:
+        - session: []
+      responses:
+        "202": { description: "Accepted" }
+  "/admin/cloud/jobs":
+    get:
+      summary: "List Cloud Library upload and transfer jobs"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+  "/admin/cloud/jobs/{job_id}/cancel":
+    post:
+      summary: "Cancel an active Cloud Library job"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+  "/admin/cloud/jobs/{job_id}/retry":
+    post:
+      summary: "Retry a failed Cloud Library job"
+      security:
+        - session: []
+      responses:
+        "202": { description: "Accepted" }
+  "/admin/cloud/jobs/{job_id}":
+    delete:
+      summary: "Delete a finished Cloud Library job"
+      security:
+        - session: []
+      responses:
+        "204": { description: "No Content" }
+components:
+  securitySchemes:
+    session:
+      type: apiKey
+      in: cookie
+      name: platform_session
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { type: string }
+            message: { type: string }
+            details: { type: object, additionalProperties: true }
+        request_id: { type: string }

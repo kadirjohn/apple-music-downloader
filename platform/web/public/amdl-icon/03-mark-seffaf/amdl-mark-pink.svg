@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="64 56 384 396" width="512" height="512" role="img" aria-label="AMDL — Pembe Accent Şeffaf Amblem">
+  <title>AMDL — Pembe Accent Şeffaf Amblem</title>
+  <defs>
+    <linearGradient id="amdl-mk-pk-f1-hi" x1="0%" y1="0%" x2="100%" y2="85%">
+      <stop offset="0%" stop-color="#FF94AE"/>
+      <stop offset="100%" stop-color="#FF5C85"/>
+    </linearGradient>
+    <linearGradient id="amdl-mk-pk-f1-lo" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#F52E5B"/>
+      <stop offset="100%" stop-color="#C40F3B"/>
+    </linearGradient>
+    <linearGradient id="amdl-mk-pk-stem" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#FF7596"/>
+      <stop offset="55%" stop-color="#EC2250"/>
+      <stop offset="100%" stop-color="#BA0E38"/>
+    </linearGradient>
+    <linearGradient id="amdl-mk-pk-disc" x1="16%" y1="6%" x2="84%" y2="94%">
+      <stop offset="0%" stop-color="#FF7D9C"/>
+      <stop offset="55%" stop-color="#F02654"/>
+      <stop offset="100%" stop-color="#BC0F38"/>
+    </linearGradient>
+    <linearGradient id="amdl-mk-pk-dish" x1="16%" y1="10%" x2="84%" y2="90%">
+      <stop offset="0%" stop-color="#A60B30"/>
+      <stop offset="52%" stop-color="#E61E4D"/>
+      <stop offset="100%" stop-color="#FF7A9A"/>
+    </linearGradient>
+    <radialGradient id="amdl-mk-pk-core-sh" cx="50%" cy="54%" r="50%">
+      <stop offset="68%" stop-color="#5E041A" stop-opacity="0.30"/>
+      <stop offset="100%" stop-color="#5E041A" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="amdl-mk-pk-dome" cx="34%" cy="28%" r="68%">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="32%" stop-color="#FFF5F8"/>
+      <stop offset="72%" stop-color="#F5D8E2"/>
+      <stop offset="100%" stop-color="#E3B8C7"/>
+    </radialGradient>
+    <linearGradient id="amdl-mk-pk-ao" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#5E041A" stop-opacity="0.30"/>
+      <stop offset="100%" stop-color="#5E041A" stop-opacity="0"/>
+    </linearGradient>
+    <radialGradient id="amdl-mk-pk-disc-ao" cx="50%" cy="50%" r="50%">
+      <stop offset="86%" stop-color="#5E041A" stop-opacity="0.28"/>
+      <stop offset="100%" stop-color="#5E041A" stop-opacity="0"/>
+    </radialGradient>
+    <clipPath id="amdl-mk-pk-sclip">
+      <rect x="262.00" y="152.61" width="40.00" height="171.39"/>
+    </clipPath>
+  </defs>
+  <g>
+    <g class="amdl-stem">
+      <path d="M 262.00,152.61 L 302.00,152.61 L 302.00,324.00 L 262.00,324.00 Z" fill="url(#amdl-mk-pk-stem)"/>
+      <polygon points="262.00,189.61 302.00,177.81 302.00,202.81 262.00,214.61" fill="url(#amdl-mk-pk-ao)"/>
+      <circle cx="200.0" cy="324.0" r="110.0" fill="url(#amdl-mk-pk-disc-ao)" clip-path="url(#amdl-mk-pk-sclip)"/>
+    </g>
+    <g class="amdl-wing">
+      <path d="M 262.00,149.56 A 20.00,20.00 0 0,1 276.34,130.38 L 393.38,95.85 A 17.21,17.21 0 0,1 415.20,115.34 L 411.88,134.26 A 18.00,18.00 0 0,1 399.67,148.28 L 272.45,189.24 A 8.00,8.00 0 0,1 262.00,181.63 Z" fill="url(#amdl-mk-pk-f1-lo)"/>
+      <path d="M 262.00,146.68 A 16.15,16.15 0 0,1 273.58,131.19 L 410.05,90.93 A 6.68,6.68 0 0,1 418.56,98.27 L 417.35,106.92 A 4.00,4.00 0 0,1 414.62,110.17 L 264.62,158.91 A 2.00,2.00 0 0,1 262.00,157.01 Z" fill="url(#amdl-mk-pk-f1-hi)"/>
+    </g>
+    <g class="amdl-disc">
+      <circle cx="200.0" cy="324.0" r="102.0" fill="url(#amdl-mk-pk-disc)"/>
+      <circle cx="200.0" cy="324.0" r="74.0" fill="url(#amdl-mk-pk-dish)"/>
+    </g>
+    <g class="amdl-core">
+      <circle cx="202.0" cy="328.0" r="47.0" fill="url(#amdl-mk-pk-core-sh)"/>
+      <circle cx="200.0" cy="324.0" r="35.0" fill="url(#amdl-mk-pk-dome)"/>
+      <circle cx="200.0" cy="324.0" r="12.5" fill="#C40E3A"/>
+    </g>
+  </g>
+</svg>

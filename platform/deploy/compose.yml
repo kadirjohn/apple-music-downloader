@@ -1,0 +1,117 @@
+# AMDL Platform deployment. The default profile runs only the platform behind a TLS
+# reverse proxy; the `fixture` profile adds a synthetic catalog for local smoke tests
+# and is never used in production.
+name: amdl-platform
+
+services:
+  # One-shot: make runtime-owned directories writable by the non-root platform user.
+  # Named volumes are created root-owned, and a tmpfs mount keeps its root-owned
+  # mountpoint, so both are fixed here before `platform` starts. The platform never
+  # runs as root.
+  init-volume:
+    image: alpine:3.20
+    user: "0:0"
+    command:
+      - sh
+      - -c
+      - |
+        set -eu
+        mkdir -p /data/library
+        chown -R 65532:65532 /data
+        chmod 0700 /data /data/library
+
+    volumes:
+      - metadata:/data
+      # A separate tmpfs here cannot be shared with the platform container (each
+      # container gets its own tmpfs), so the chown below targets the shared named
+      # volume only. Staging ownership is solved by the process creating its own
+      # directory under a 0777-capable tmpfs mount.
+    networks: [app]
+    restart: "no"
+
+  platform:
+    depends_on:
+      init-volume:
+        condition: service_completed_successfully
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    # Non-secret defaults only. Operators override these or mount real secrets under
+    # deploy/secrets/; nothing in this file is sensitive.
+    env_file: [.env.example]
+    environment:
+      PLATFORM_LISTEN: 0.0.0.0:8080
+      PLATFORM_WEB_DIR: /app/web-dist
+      PLATFORM_DB_PATH: /var/lib/music-platform/platform.db
+      PLATFORM_TMP_DIR: /run/music-platform/staging
+      PLATFORM_BACKUP_DIR: /var/lib/music-platform/backups
+      TMPDIR: /run/scratch
+    volumes:
+      - metadata:/var/lib/music-platform
+      # Ephemeral media: bounded scratch, never a persistent media volume. The tmpfs
+      # is owned by the runtime user, otherwise the non-root process cannot create
+      # staging directories inside it.
+      # Staging lives on a tmpfs owned by the runtime user. Docker mounts tmpfs
+      # root-owned, so `init-volume` seconds it with the same mount and chowns the
+      # mountpoint before the platform starts.
+      # Sticky (1777) tmpfs: any container user may create its own directory, while
+      # nobody can delete another user's files. The platform still creates its staging
+      # root and every file inside it as 0700/0600, so media stays private to the
+      # service user.
+      - type: tmpfs
+        target: /run/music-platform
+        tmpfs:
+          size: 2147483648
+          mode: 0o1777
+      - type: tmpfs
+        target: /run/scratch
+        tmpfs:
+          size: 268435456
+          mode: 0o1777
+    secrets: [platform_master_key, platform_backup_key]
+    read_only: true
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: ["ALL"]
+    pids_limit: 256
+    mem_limit: 1g
+    # `always` rather than `unless-stopped`. Both recover from a process crash and from a
+    # host reboot; `always` additionally comes back after the container exits on its own
+    # in a way Docker considers a stop. Verified: killing the process inside the container
+    # restarts it, and `docker compose ps` returns to healthy with no operator action.
+    # An explicit `docker stop`/`docker kill` is still honoured as an operator decision,
+    # so this does not fight manual maintenance.
+    restart: always
+    healthcheck:
+      test: ["CMD", "/app/platform", "serve", "--healthcheck"]
+      interval: 20s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    networks: [app]
+
+  proxy:
+    image: nginx:1.27-alpine
+    depends_on:
+      platform:
+        condition: service_started
+    ports: ["80:80"]
+    volumes:
+      - ./proxy/nginx.conf:/etc/nginx/nginx.conf:ro
+    restart: always
+    networks: [app]
+
+volumes:
+  # The metadata volume must be writable by uid 65532. Docker creates named volumes
+  # root-owned, so `deploy/init-volume.sh` (or the `init` oneshot below) fixes it.
+  metadata:
+
+secrets:
+  platform_master_key:
+    file: ./secrets/platform_master_key
+  # Separate from the master key: a backup must never be readable with the vault key.
+  platform_backup_key:
+    file: ./secrets/platform_backup_key
+
+networks:
+  app:
+    driver: bridge

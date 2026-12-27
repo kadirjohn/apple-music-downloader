@@ -1,0 +1,97 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="64 56 384 396" width="512" height="512" role="img" aria-label="AMDL — Koyu Zemin Şeffaf Amblem">
+  <title>AMDL — Koyu Zemin Şeffaf Amblem</title>
+  <defs>
+    <linearGradient id="amdl-mk-dk-bg" x1="8%" y1="0%" x2="92%" y2="100%">
+      <stop offset="0%" stop-color="#231C20"/>
+      <stop offset="52%" stop-color="#161115"/>
+      <stop offset="100%" stop-color="#0E0B0D"/>
+    </linearGradient>
+    <linearGradient id="amdl-mk-dk-f1-hi" x1="0%" y1="0%" x2="100%" y2="85%">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="100%" stop-color="#F2ECEF"/>
+    </linearGradient>
+    <linearGradient id="amdl-mk-dk-f1-lo" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#E2D9DD"/>
+      <stop offset="100%" stop-color="#C5B9BF"/>
+    </linearGradient>
+    <linearGradient id="amdl-mk-dk-acc-hi" x1="0%" y1="0%" x2="100%" y2="85%">
+      <stop offset="0%" stop-color="#FF7890"/>
+      <stop offset="100%" stop-color="#F93A5B"/>
+    </linearGradient>
+    <linearGradient id="amdl-mk-dk-acc-lo" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#E82042"/>
+      <stop offset="100%" stop-color="#B40E2C"/>
+    </linearGradient>
+    <linearGradient id="amdl-mk-dk-stem" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#FBF8F9"/>
+      <stop offset="55%" stop-color="#E6DDE1"/>
+      <stop offset="100%" stop-color="#C3B6BC"/>
+    </linearGradient>
+    <linearGradient id="amdl-mk-dk-disc" x1="16%" y1="6%" x2="84%" y2="94%">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="55%" stop-color="#EFE9EC"/>
+      <stop offset="100%" stop-color="#CCC0C6"/>
+    </linearGradient>
+    <linearGradient id="amdl-mk-dk-dish" x1="16%" y1="10%" x2="84%" y2="90%">
+      <stop offset="0%" stop-color="#BFB1B8"/>
+      <stop offset="52%" stop-color="#E4DCE0"/>
+      <stop offset="100%" stop-color="#FCF9FA"/>
+    </linearGradient>
+    <radialGradient id="amdl-mk-dk-core-sh" cx="50%" cy="54%" r="50%">
+      <stop offset="68%" stop-color="#050305" stop-opacity="0.38"/>
+      <stop offset="100%" stop-color="#050305" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="amdl-mk-dk-dome" cx="34%" cy="28%" r="68%">
+      <stop offset="0%" stop-color="#FFB0BE"/>
+      <stop offset="32%" stop-color="#FF6B85"/>
+      <stop offset="72%" stop-color="#EC2245"/>
+      <stop offset="100%" stop-color="#AD0C2A"/>
+    </radialGradient>
+    <linearGradient id="amdl-mk-dk-ao" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#050305" stop-opacity="0.45"/>
+      <stop offset="100%" stop-color="#050305" stop-opacity="0"/>
+    </linearGradient>
+    <radialGradient id="amdl-mk-dk-disc-ao" cx="50%" cy="50%" r="50%">
+      <stop offset="86%" stop-color="#050305" stop-opacity="0.41"/>
+      <stop offset="100%" stop-color="#050305" stop-opacity="0"/>
+    </radialGradient>
+    <clipPath id="amdl-mk-dk-sclip">
+      <rect x="262.00" y="152.61" width="40.00" height="171.39"/>
+    </clipPath>
+    <mask id="amdl-mk-dk-hole-cut">
+      <rect x="0" y="0" width="512" height="512" fill="#FFFFFF"/>
+      <circle cx="200.0" cy="324.0" r="12.5" fill="#000000"/>
+    </mask>
+    <filter id="amdl-mk-dk-sh" x="-12%" y="-10%" width="128%" height="128%">
+      <feDropShadow dx="0" dy="8" stdDeviation="10" flood-color="#030103" flood-opacity="0.42"/>
+    </filter>
+  </defs>
+  <g>
+    <g class="amdl-stem">
+      <path d="M 262.00,152.61 L 302.00,152.61 L 302.00,324.00 L 262.00,324.00 Z" fill="url(#amdl-mk-dk-stem)"/>
+      <line x1="264.80" y1="196.61" x2="264.80" y2="240.01" stroke="#FFFFFF" stroke-width="1.5" stroke-linecap="round" opacity="0.48"/>
+      <polygon points="262.00,189.61 302.00,177.81 302.00,202.81 262.00,214.61" fill="url(#amdl-mk-dk-ao)"/>
+      <circle cx="200.0" cy="324.0" r="110.0" fill="url(#amdl-mk-dk-disc-ao)" clip-path="url(#amdl-mk-dk-sclip)"/>
+    </g>
+    <g class="amdl-wing">
+      <path d="M 262.00,149.56 A 20.00,20.00 0 0,1 276.34,130.38 L 393.38,95.85 A 17.21,17.21 0 0,1 415.20,115.34 L 411.88,134.26 A 18.00,18.00 0 0,1 399.67,148.28 L 272.45,189.24 A 8.00,8.00 0 0,1 262.00,181.63 Z" fill="url(#amdl-mk-dk-f1-lo)"/>
+      <path d="M 262.00,146.68 A 16.15,16.15 0 0,1 273.58,131.19 L 410.05,90.93 A 6.68,6.68 0 0,1 418.56,98.27 L 417.35,106.92 A 4.00,4.00 0 0,1 414.62,110.17 L 264.62,158.91 A 2.00,2.00 0 0,1 262.00,157.01 Z" fill="url(#amdl-mk-dk-f1-hi)"/>
+      <line x1="268.00" y1="159.76" x2="412.00" y2="109.40" stroke="#FFFFFF" stroke-width="1.35" stroke-linecap="round" opacity="0.68"/>
+      <path d="M 262.00,149.56 A 20.00,20.00 0 0,1 276.34,130.38 L 393.38,95.85 A 17.21,17.21 0 0,1 415.20,115.34 L 411.88,134.26 A 18.00,18.00 0 0,1 399.67,148.28 L 272.45,189.24 A 8.00,8.00 0 0,1 262.00,181.63 Z" fill="none" stroke="#FFFFFF" stroke-width="1.45" opacity="0.37"/>
+    </g>
+    <g class="amdl-disc" mask="url(#amdl-mk-dk-hole-cut)">
+      <circle cx="200.0" cy="324.0" r="102.0" fill="url(#amdl-mk-dk-disc)"/>
+      <circle cx="200.0" cy="324.0" r="101.2" fill="none" stroke="#FFFFFF" stroke-width="1.6" opacity="0.43"/>
+      <circle cx="200.0" cy="324.0" r="74.0" fill="url(#amdl-mk-dk-dish)"/>
+      <path d="M 150.0,378.0 A 74.0,74.0 0 0,0 254.0,274.0" fill="none" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round" opacity="0.47"/>
+    </g>
+    <g class="amdl-core" mask="url(#amdl-mk-dk-hole-cut)">
+      <circle cx="202.0" cy="328.0" r="47.0" fill="url(#amdl-mk-dk-core-sh)"/>
+      <circle cx="200.0" cy="324.0" r="35.0" fill="url(#amdl-mk-dk-dome)"/>
+      <circle cx="200.0" cy="324.0" r="34.2" fill="none" stroke="#FFB4C2" stroke-width="1.2" opacity="0.52"/>
+      
+      <path d="M 191.5,332.5 A 12.5,12.5 0 0,0 208.5,332.5" fill="none" stroke="#FFB8C5" stroke-width="1.2" opacity="0.72"/>
+    </g>
+  </g>
+</svg>

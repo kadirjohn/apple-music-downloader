@@ -1,0 +1,40 @@
+/* One entry point, in cascade layers.
+
+   The liquid-glass kit is written with Tailwind utilities. Unlayered rules beat every
+   layered one whatever their specificity, so this app's own styles sit in `app`: a utility
+   on a glass control always wins over them, and they always win over the reset.
+
+   `app` is not `components`, because the kit adds a style of its own to that layer while the
+   page runs, and React puts it at the top of <head>. The first mention of a layer decides
+   its place, so `components` can end up below `base`; `app` stands above both either way. */
+@layer theme, base, components, app, utilities;
+@import 'tailwindcss';
+/* Names of this app's own classes that Tailwind would otherwise read as its utilities. */
+@source not inline('list-item');
+@source not inline('ring');
+@import '@fontsource-variable/inter/wght.css';
+@import './tokens.css' layer(base);
+@import './components.css' layer(app);
+@import './music.css' layer(app);
+
+/* The theme is an attribute on <html>, and the kit's `dark:` classes have to follow it. */
+@custom-variant dark (&:where([data-theme=dark], [data-theme=dark] *));
+
+@theme inline {
+  --font-sans: var(--font-sans);
+  --font-mono: var(--font-mono);
+}
+
+/* Fill level of a cover (0–1). Registered so that it can be animated. */
+@property --fill {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 0;
+}
+
+/* The kit draws its focus ring in its own blue, and does so outside any layer. */
+:root [data-glass-host]:focus-visible,
+:root [data-glass-host] :focus-visible {
+  outline-color: var(--accent-text);
+  --tw-ring-color: var(--accent-text);
+}

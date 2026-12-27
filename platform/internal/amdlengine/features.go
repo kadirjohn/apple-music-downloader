@@ -21,6 +21,10 @@ type CatalogSong struct {
 	ArtistName         string   `json:"artist_name,omitempty"`
 	AlbumName          string   `json:"album_name,omitempty"`
 	AlbumID            string   `json:"album_id,omitempty"`
+	ArtistID           string   `json:"artist_id,omitempty"`
+	Genre              string   `json:"genre,omitempty"`
+	TrackCount         int      `json:"track_count,omitempty"`
+	ReleaseKind        string   `json:"release_kind,omitempty"`
 	LyricSnippet       string   `json:"lyric_snippet,omitempty"`
 	ReleaseDate        string   `json:"release_date,omitempty"`
 	DurationMS         int64    `json:"duration_ms,omitempty"`
@@ -29,17 +33,24 @@ type CatalogSong struct {
 	AudioTraits        []string `json:"audio_traits,omitempty"`
 }
 
+// CatalogHit is an album, playlist or artist hit: upstream uses one hit shape
+// for every type.
+type CatalogHit = CatalogSong
+
 // CatalogSearchGroup is a paged hit group returned by GET /api/v1/search.
 type CatalogSearchGroup struct {
 	Items      []CatalogSong `json:"items"`
 	NextOffset int           `json:"next_offset,omitempty"`
 }
 
-// CatalogSearchResponse is the song subset of GET /api/v1/search.
+// CatalogSearchResponse is GET /api/v1/search without music videos.
 type CatalogSearchResponse struct {
 	Term       string              `json:"term"`
 	Storefront string              `json:"storefront"`
 	Songs      *CatalogSearchGroup `json:"songs,omitempty"`
+	Albums     *CatalogSearchGroup `json:"albums,omitempty"`
+	Playlists  *CatalogSearchGroup `json:"playlists,omitempty"`
+	Artists    *CatalogSearchGroup `json:"artists,omitempty"`
 }
 
 // SuggestionsResponse is returned by GET /api/v1/search/suggestions.
@@ -49,20 +60,114 @@ type SuggestionsResponse struct {
 	Suggestions []string `json:"suggestions"`
 }
 
-// SearchCatalog queries the live Apple Music catalog for songs.
+// SearchCatalog queries the live Apple Music catalog for songs, albums,
+// playlists and artists. limit applies to each group.
 func (c *Client) SearchCatalog(ctx context.Context, term, storefront string, limit int) (CatalogSearchResponse, error) {
 	if limit <= 0 || limit > 25 {
 		limit = 12
 	}
 	q := url.Values{}
 	q.Set("term", term)
-	q.Set("types", "songs")
+	q.Set("types", "songs,albums,playlists,artists")
 	q.Set("limit", strconv.Itoa(limit))
 	if strings.TrimSpace(storefront) != "" {
 		q.Set("storefront", strings.TrimSpace(storefront))
 	}
 	var out CatalogSearchResponse
 	err := c.do(ctx, http.MethodGet, "/api/v1/search", q, nil, &out)
+	return out, err
+}
+
+// CatalogTrack is one song of an album or playlist.
+type CatalogTrack struct {
+	ID                 string   `json:"id"`
+	Kind               string   `json:"kind,omitempty"`
+	URL                string   `json:"url"`
+	DiscNumber         int      `json:"disc_number"`
+	TrackNumber        int      `json:"track_number"`
+	Name               string   `json:"name"`
+	ArtistName         string   `json:"artist_name,omitempty"`
+	AlbumName          string   `json:"album_name,omitempty"`
+	ArtworkURL         string   `json:"artwork_url,omitempty"`
+	DurationMS         int64    `json:"duration_ms,omitempty"`
+	ContentRating      string   `json:"content_rating,omitempty"`
+	AppleDigitalMaster bool     `json:"apple_digital_master,omitempty"`
+	AudioTraits        []string `json:"audio_traits,omitempty"`
+}
+
+// CatalogAlbum is GET /api/v1/albums/{id}; playlists answer in the same shape.
+// The engine's library state fields are deliberately not decoded.
+type CatalogAlbum struct {
+	Storefront         string         `json:"storefront"`
+	ID                 string         `json:"id"`
+	URL                string         `json:"url"`
+	Title              string         `json:"title"`
+	ArtistName         string         `json:"artist_name,omitempty"`
+	ArtistID           string         `json:"artist_id,omitempty"`
+	ArtworkURL         string         `json:"artwork_url,omitempty"`
+	ReleaseDate        string         `json:"release_date,omitempty"`
+	Genre              string         `json:"genre,omitempty"`
+	TrackCount         int            `json:"track_count"`
+	DiscCount          int            `json:"disc_count,omitempty"`
+	ContentRating      string         `json:"content_rating,omitempty"`
+	AppleDigitalMaster bool           `json:"apple_digital_master,omitempty"`
+	AudioTraits        []string       `json:"audio_traits,omitempty"`
+	Tracks             []CatalogTrack `json:"tracks"`
+}
+
+// ArtistSection is one non-empty native Apple Music artist shelf.
+type ArtistSection struct {
+	ID    string `json:"id"`
+	Label string `json:"label"`
+	Count int    `json:"count"`
+}
+
+// ArtistDiscography is GET /api/v1/artists/{id}/albums.
+type ArtistDiscography struct {
+	Storefront string             `json:"storefront"`
+	Artist     *CatalogHit        `json:"artist"`
+	Include    string             `json:"include,omitempty"`
+	Sections   []ArtistSection    `json:"sections,omitempty"`
+	Albums     CatalogSearchGroup `json:"albums"`
+}
+
+func storefrontQuery(storefront string) url.Values {
+	q := url.Values{}
+	if sf := strings.TrimSpace(storefront); sf != "" {
+		q.Set("storefront", sf)
+	}
+	return q
+}
+
+// GetAlbum reads a catalog album and its tracks.
+func (c *Client) GetAlbum(ctx context.Context, albumID, storefront string) (CatalogAlbum, error) {
+	var out CatalogAlbum
+	err := c.do(ctx, http.MethodGet, "/api/v1/albums/"+url.PathEscape(albumID), storefrontQuery(storefront), nil, &out)
+	return out, err
+}
+
+// GetPlaylist reads a catalog playlist and its tracks. The engine also serves
+// the operator's personal p.* playlists, so callers must pass only pl.* ids.
+func (c *Client) GetPlaylist(ctx context.Context, playlistID, storefront string) (CatalogAlbum, error) {
+	var out CatalogAlbum
+	err := c.do(ctx, http.MethodGet, "/api/v1/playlists/"+url.PathEscape(playlistID), storefrontQuery(storefront), nil, &out)
+	return out, err
+}
+
+// GetArtistAlbums reads an artist, its native shelves and one page of releases.
+func (c *Client) GetArtistAlbums(ctx context.Context, artistID, storefront, include string, limit, offset int) (ArtistDiscography, error) {
+	q := storefrontQuery(storefront)
+	if include != "" {
+		q.Set("include", include)
+	}
+	if limit > 0 {
+		q.Set("limit", strconv.Itoa(limit))
+	}
+	if offset > 0 {
+		q.Set("offset", strconv.Itoa(offset))
+	}
+	var out ArtistDiscography
+	err := c.do(ctx, http.MethodGet, "/api/v1/artists/"+url.PathEscape(artistID)+"/albums", q, nil, &out)
 	return out, err
 }
 

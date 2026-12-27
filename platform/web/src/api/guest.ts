@@ -92,6 +92,87 @@ export interface LiveCatalogSong {
   audio_traits?: string[]
   apple_digital_master?: boolean
   content_rating?: string
+  artist_id?: string
+  album_id?: string
+}
+
+/** An album, playlist or artist hit. */
+export interface LiveCatalogHit {
+  apple_id: string
+  url: string
+  title: string
+  artist?: string
+  artist_id?: string
+  artwork_url?: string
+  release_date?: string
+  genre?: string
+  track_count?: number
+  /** Apple's own artist shelf name; absent when Apple did not say. */
+  release_kind?: string
+  audio_traits?: string[]
+  apple_digital_master?: boolean
+  content_rating?: string
+}
+
+export interface CatalogTrack {
+  id: string
+  /** Set for items that are not songs (music videos). */
+  kind?: string
+  /** Empty when Apple does not offer the track. */
+  url: string
+  disc_number: number
+  track_number: number
+  name: string
+  artist_name?: string
+  album_name?: string
+  artwork_url?: string
+  duration_ms?: number
+  content_rating?: string
+  apple_digital_master?: boolean
+  audio_traits?: string[]
+}
+
+/** An album, or a playlist in the same shape. */
+export interface CatalogAlbumDetail {
+  storefront: string
+  id: string
+  url: string
+  title: string
+  artist_name?: string
+  artist_id?: string
+  artwork_url?: string
+  release_date?: string
+  genre?: string
+  track_count: number
+  disc_count?: number
+  content_rating?: string
+  apple_digital_master?: boolean
+  audio_traits?: string[]
+  tracks: CatalogTrack[]
+}
+
+export interface ArtistDiscographyResponse {
+  storefront: string
+  artist: LiveCatalogHit | null
+  include?: string
+  sections: { id: string; label: string; count: number }[]
+  albums: LiveCatalogHit[]
+  next_offset: number
+}
+
+export interface ArtistAlbumsQuery {
+  storefront?: string
+  include?: string
+  limit?: number
+  offset?: number
+}
+
+/** The query string of a catalog browse request. */
+export function browseQuery(params: ArtistAlbumsQuery): string {
+  const q = new URLSearchParams()
+  for (const [key, value] of Object.entries(params)) if (value) q.set(key, String(value))
+  const text = q.toString()
+  return text ? `?${text}` : ''
 }
 
 export interface LiveSearchResponse {
@@ -99,6 +180,9 @@ export interface LiveSearchResponse {
   storefront?: string
   enabled: boolean
   results: LiveCatalogSong[]
+  albums?: LiveCatalogHit[]
+  playlists?: LiveCatalogHit[]
+  artists?: LiveCatalogHit[]
 }
 
 export interface RecognizeMatchInfo {
@@ -261,6 +345,21 @@ export const guestApi = {
       signal,
     })
     return parse<LiveSearchResponse>(res)
+  },
+
+  async getAlbum(id: string, storefront?: string): Promise<CatalogAlbumDetail> {
+    await ensureSession()
+    return get<CatalogAlbumDetail>(`/albums/${encodeURIComponent(id)}${browseQuery({ storefront })}`)
+  },
+
+  async getPlaylist(id: string, storefront?: string): Promise<CatalogAlbumDetail> {
+    await ensureSession()
+    return get<CatalogAlbumDetail>(`/playlists/${encodeURIComponent(id)}${browseQuery({ storefront })}`)
+  },
+
+  async getArtistAlbums(id: string, query: ArtistAlbumsQuery = {}): Promise<ArtistDiscographyResponse> {
+    await ensureSession()
+    return get<ArtistDiscographyResponse>(`/artists/${encodeURIComponent(id)}/albums${browseQuery(query)}`)
   },
 
   async recognize(pcmB64: string, signal?: AbortSignal): Promise<RecognizeResponse> {

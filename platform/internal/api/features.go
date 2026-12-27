@@ -25,6 +25,8 @@ func (s *Server) featureRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/platform/v1/guest/live-search", s.withGuest(true, s.handleGuestLiveSearch))
 	mux.HandleFunc("POST /api/platform/v1/guest/recognize", s.withGuest(true, s.handleGuestRecognize))
 
+	s.browseRoutes(mux)
+
 	// Member live catalog search, suggestions and Shazam recognition.
 	mux.HandleFunc("GET /api/platform/v1/catalog/suggestions", requirePerm(rbac.PermCatalogRead, s.handleCatalogSuggestions))
 	mux.HandleFunc("GET /api/platform/v1/catalog/live-search", requirePerm(rbac.PermCatalogRead, s.handleCatalogLiveSearch))
@@ -73,6 +75,8 @@ type liveSongDTO struct {
 	AudioTraits        []string `json:"audio_traits,omitempty"`
 	AppleDigitalMaster bool     `json:"apple_digital_master,omitempty"`
 	ContentRating      string   `json:"content_rating,omitempty"`
+	ArtistID           string   `json:"artist_id,omitempty"`
+	AlbumID            string   `json:"album_id,omitempty"`
 }
 
 func toLiveSongDTO(h amdlengine.CatalogSong) liveSongDTO {
@@ -89,6 +93,8 @@ func toLiveSongDTO(h amdlengine.CatalogSong) liveSongDTO {
 		AudioTraits:        h.AudioTraits,
 		AppleDigitalMaster: h.AppleDigitalMaster,
 		ContentRating:      h.ContentRating,
+		ArtistID:           h.ArtistID,
+		AlbumID:            h.AlbumID,
 	}
 }
 
@@ -116,10 +122,13 @@ func (s *Server) handleCatalogSuggestions(w http.ResponseWriter, r *http.Request
 	s.serveSuggestions(w, r, q)
 }
 
+// suggestionLimit keeps results visible beneath the completions (upstream #788).
+const suggestionLimit = 3
+
 func (s *Server) serveSuggestions(w http.ResponseWriter, r *http.Request, term string) {
 	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
 	defer cancel()
-	res, err := s.Engine.SearchSuggestions(ctx, term, "", 6)
+	res, err := s.Engine.SearchSuggestions(ctx, term, "", suggestionLimit)
 	if err != nil {
 		// Suggestions are best-effort; never interrupt typing with an error toast.
 		writeJSON(w, r, http.StatusOK, map[string]any{"suggestions": []string{}})
@@ -128,6 +137,9 @@ func (s *Server) serveSuggestions(w http.ResponseWriter, r *http.Request, term s
 	items := res.Suggestions
 	if items == nil {
 		items = []string{}
+	}
+	if len(items) > suggestionLimit {
+		items = items[:suggestionLimit]
 	}
 	writeJSON(w, r, http.StatusOK, map[string]any{
 		"term":        res.Term,
@@ -200,6 +212,9 @@ func (s *Server) serveLiveSearch(w http.ResponseWriter, r *http.Request, term st
 		"storefront": res.Storefront,
 		"enabled":    true,
 		"results":    songs,
+		"albums":     toLiveHits(res.Albums),
+		"playlists":  toLiveHits(res.Playlists),
+		"artists":    toLiveHits(res.Artists),
 	})
 }
 

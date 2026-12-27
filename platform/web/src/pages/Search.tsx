@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
-import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { ApiError, type RequestSnapshot, type SearchResult } from '../api/client'
 import { catalogApi, requestsApi } from '../api/endpoints'
 import type { LiveCatalogSong } from '../api/guest'
@@ -10,7 +10,8 @@ import { revealSiteBrand, useHomeResetSignal } from '../components/brandSession'
 import { Cover, Equalizer } from '../components/Cover'
 import { IconPaste, IconSearch, IconShazam } from '../components/icons'
 import { RecognizePanel, traitBadges } from '../components/RecognizePanel'
-import { SearchSuggestions } from '../components/SearchSuggestions'
+import { CatalogExplorer, CatalogShelves, hasShelves, parseCatalogLink, shelvesOf, type CatalogShelfData, type ExplorerTarget } from '../components/CatalogExplorer'
+import { SearchSuggestions, SUGGESTION_LIMIT } from '../components/SearchSuggestions'
 import { Empty, ErrorBanner, StateBadge, TrackListSkeleton, clockDuration, roughly, tagLabel } from '../components/ui'
 import type { Wanted } from '../downloads/backends'
 import { QuickDownload, levelOf } from '../downloads/DownloadButton'
@@ -47,7 +48,13 @@ export function webChoice(track: SearchResult, profileId?: string): Wanted | nul
 export function Search() {
   const [params, setParams] = useSearchParams()
   const navigate = useNavigate()
+  const location = useLocation()
+  // Kept in the history entry, so coming back from a track returns to its album.
+  const [stack, setStack] = useState<ExplorerTarget[]>(() => (location.state as { explorer?: ExplorerTarget[] } | null)?.explorer ?? [])
   const q = params.get('q')?.trim() ?? ''
+  const lastQ = useRef(q)
+  // Set when a pasted link drops `q`: that change must not clear what the link opened.
+  const keepExplorer = useRef(false)
   const [query, setQuery] = useState(q)
   const homeReset = useHomeResetSignal()
   const initialResetRef = useRef(homeReset)
@@ -58,6 +65,8 @@ export function Search() {
     setQuery('')
     setResults(null)
     setLiveResults([])
+    setShelves(null)
+    setStack([])
     setSuggestions([])
     setSuggestIdx(-1)
     setRecognizeOpen(false)
@@ -70,6 +79,8 @@ export function Search() {
   const [suggestions, setSuggestions] = useState<string[]>([])
   const [suggestIdx, setSuggestIdx] = useState(-1)
   const [focused, setFocused] = useState(false)
+  const [composing, setComposing] = useState(false)
+  const [shelves, setShelves] = useState<CatalogShelfData | null>(null)
   const [recognizeOpen, setRecognizeOpen] = useState(false)
   const [importingUrl, setImportingUrl] = useState<string | null>(null)
   const [searching, setSearching] = useState(false)
@@ -84,7 +95,10 @@ export function Search() {
 
   useEffect(() => {
     const trimmed = query.trim()
-    if (!focused || trimmed.length < 2 || /^(https?:\/\/|trk_)/.test(trimmed)) {
+    // A term already searched for needs no completing: the menu would cover its results.
+    if (!focused || trimmed.length < 2 || trimmed === q || /^(https?:\/\/|trk_)/.test(trimmed)) {
+      // Mid-composition the text can be shorter than what is being typed.
+      if (composing && focused) return
       setSuggestions([])
       setSuggestIdx(-1)
       return
@@ -94,28 +108,46 @@ export function Search() {
       catalogApi
         .suggestions(trimmed)
         .then((items) => {
-          if (!cancelled) {
-            setSuggestions(items)
+          if (!cancelled && (items.length > 0 || !composing)) {
+            setSuggestions(items.slice(0, SUGGESTION_LIMIT))
             setSuggestIdx(-1)
           }
         })
         .catch(() => {
-          if (!cancelled) setSuggestions([])
+          if (!cancelled && !composing) setSuggestions([])
         })
     }, 180)
     return () => {
       cancelled = true
       window.clearTimeout(timer)
     }
-  }, [query, focused])
+  }, [query, q, focused, composing])
 
   useEffect(() => {
+    if (lastQ.current !== q) {
+      lastQ.current = q
+      if (keepExplorer.current) {
+        keepExplorer.current = false
+        return
+      }
+      setStack([])
+    }
     setQuery(q)
     setError('')
     setSuggestions([])
     if (!q) {
       setResults(null)
       setLiveResults([])
+      setShelves(null)
+      return
+    }
+    const link = parseCatalogLink(q)
+    if (link) {
+      setResults(null)
+      setLiveResults([])
+      setShelves(null)
+      // A stack restored from the history entry may already be deeper than the link.
+      setStack((s) => (s.length > 0 ? s : [link]))
       return
     }
     let left = false
@@ -127,6 +159,7 @@ export function Search() {
       .then(([res, live]) => {
         if (left) return
         setResults(res.results)
+        setShelves(shelvesOf(live))
         const localKeys = new Set(res.results.map((r) => `${r.title.toLowerCase()}|${r.artist.toLowerCase()}`))
         setLiveResults((live?.results ?? []).filter((s) => !localKeys.has(`${s.title.toLowerCase()}|${s.artist.toLowerCase()}`)))
       })
@@ -142,13 +175,22 @@ export function Search() {
     }
   }, [q])
 
+  // A closed explorer must not come back with the next track's Back.
+  useEffect(() => {
+    if (stack.length === 0 && (location.state as { explorer?: unknown } | null)?.explorer) {
+      navigate(location.pathname + location.search, { replace: true, state: null })
+    }
+  }, [stack, location, navigate])
+
   async function openCatalogSong(song: LiveCatalogSong) {
     setImportingUrl(song.url)
     setError('')
     try {
       const res = await catalogApi.resolve(song.url)
-      if (res.track_id) navigate(`/tracks/${res.track_id}`)
-      else setError(res.message ?? 'Bu parça açılamadı.')
+      if (res.track_id) {
+        if (stack.length > 0) navigate(location.pathname + location.search, { replace: true, state: { explorer: stack } })
+        navigate(`/tracks/${res.track_id}`)
+      } else setError(res.message ?? 'Bu parça açılamadı.')
     } catch {
       setError('Parça çözümlenemedi.')
     } finally {
@@ -156,15 +198,35 @@ export function Search() {
     }
   }
 
+  function searchFor(term: string) {
+    setStack([])
+    setParams({ q: term })
+  }
+
+  function openLink(link: ExplorerTarget) {
+    setError('')
+    setResults(null)
+    setLiveResults([])
+    setShelves(null)
+    setSuggestions([])
+    setStack([link])
+    if (q) {
+      keepExplorer.current = true
+      setParams({})
+    }
+  }
+
   function pickSuggestion(term: string) {
     setQuery(term)
     setSuggestions([])
     setSuggestIdx(-1)
-    void revealSiteBrand().then(() => setParams({ q: term }))
+    void revealSiteBrand().then(() => searchFor(term))
   }
 
   function onInputKeyDown(e: KeyboardEvent<HTMLInputElement>) {
-    if (suggestions.length === 0) return
+    // Enter, Escape and the arrows belong to the input method while it composes.
+    // Safari ends the composition before its Enter arrives, and marks that key 229.
+    if (e.nativeEvent.isComposing || e.keyCode === 229 || suggestions.length === 0) return
     if (e.key === 'ArrowDown') {
       e.preventDefault()
       setSuggestIdx((i) => (i + 1) % suggestions.length)
@@ -185,9 +247,15 @@ export function Search() {
     const text = query.trim()
     if (!text) return
     const wait = revealSiteBrand()
+    const link = parseCatalogLink(text)
+    if (link) {
+      await wait
+      openLink(link)
+      return
+    }
     if (!/^(https?:\/\/|trk_)/.test(text)) {
       await wait
-      setParams({ q: text })
+      searchFor(text)
       return
     }
     const pending = catalogApi.resolve(text)
@@ -215,9 +283,15 @@ export function Search() {
     }
     setQuery(trimmed)
     const wait = revealSiteBrand()
+    const link = parseCatalogLink(trimmed)
+    if (link) {
+      await wait
+      openLink(link)
+      return
+    }
     if (!/^(https?:\/\/|trk_)/.test(trimmed)) {
       await wait
-      setParams({ q: trimmed })
+      searchFor(trimmed)
       return
     }
     const pending = catalogApi.resolve(trimmed)
@@ -237,7 +311,9 @@ export function Search() {
   }
 
   const isLink = /^(https?:\/\/|trk_)/i.test(query.trim())
-  const searched = Boolean(q) || searching || results !== null || liveResults.length > 0 || recognizeOpen || error !== ''
+  const exploring = stack.length > 0
+  const shelved = hasShelves(shelves)
+  const searched = Boolean(q) || searching || results !== null || liveResults.length > 0 || exploring || recognizeOpen || error !== ''
 
   return (
     <>
@@ -260,6 +336,8 @@ export function Search() {
                 onFocus={() => setFocused(true)}
                 onBlur={() => setFocused(false)}
                 onKeyDown={onInputKeyDown}
+                onCompositionStart={() => setComposing(true)}
+                onCompositionEnd={() => setComposing(false)}
                 aria-label="Arama"
                 autoComplete="off"
                 autoCapitalize="none"
@@ -295,7 +373,7 @@ export function Search() {
                   key={s}
                   size="sm"
                   onClick={() => {
-                    void revealSiteBrand().then(() => setParams({ q: s }))
+                    void revealSiteBrand().then(() => searchFor(s))
                   }}
                 >
                   {s}
@@ -331,20 +409,34 @@ export function Search() {
         </div>
       )}
 
-      {q && searching && !results && liveResults.length === 0 && (
+      {exploring && (
+        <div className="search-col">
+          <CatalogExplorer
+            api={catalogApi}
+            stack={stack}
+            busyUrl={importingUrl}
+            onOpen={(target) => setStack((s) => [...s, target])}
+            onBack={() => setStack((s) => s.slice(0, -1))}
+            onSelectSong={(song) => void openCatalogSong(song)}
+          />
+        </div>
+      )}
+
+      {!exploring && q && searching && !results && liveResults.length === 0 && (
         <div className="search-col">
           <TrackListSkeleton rows={5} />
         </div>
       )}
 
-      {q && results && results.length === 0 && liveResults.length === 0 && !searching && !error && (
+      {!exploring && q && results && results.length === 0 && liveResults.length === 0 && !shelved && !searching && !error && (
         <div className="search-col">
           <Empty title="Sonuç bulunamadı" hint="Farklı bir ad deneyin, şarkı dinletin ya da parçanın Apple Music bağlantısını yapıştırın." />
         </div>
       )}
 
-      {q && results && (results.length > 0 || liveResults.length > 0) && (
+      {!exploring && q && results && (results.length > 0 || liveResults.length > 0 || shelved) && (
         <section className="search-col" aria-busy={searching}>
+          {shelves && <CatalogShelves data={shelves} onOpen={(target) => setStack([target])} />}
           <p className="section-title">
             “{q}” için {results.length + liveResults.length} sonuç
           </p>

@@ -1,5 +1,8 @@
 import { IconSearch } from './icons'
 
+/** Three rows keep the results beneath the field visible. */
+export const SUGGESTION_LIMIT = 3
+
 export function SearchSuggestions({
   items,
   activeIndex,
@@ -12,7 +15,7 @@ export function SearchSuggestions({
   if (items.length === 0) return null
   return (
     <div className="suggest-menu" role="listbox" aria-label="Arama önerileri">
-      {items.map((term, i) => (
+      {items.slice(0, SUGGESTION_LIMIT).map((term, i) => (
         <button
           key={term}
           type="button"

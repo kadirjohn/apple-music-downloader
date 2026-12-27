@@ -180,7 +180,7 @@ function isRateLimitedError(err: unknown): boolean {
   return false
 }
 
-export function traitBadges(song: LiveCatalogSong): string[] {
+export function traitBadges(song: Pick<LiveCatalogSong, 'audio_traits' | 'apple_digital_master'>): string[] {
   const out: string[] = []
   const traits = new Set(song.audio_traits ?? [])
   if (traits.has('hi-res-lossless')) out.push('Hi-Res Lossless')

@@ -90,6 +90,12 @@ func routeTemplate(r *http.Request) string {
 		"/api/platform/v1/guest/requests/",
 		"/api/platform/v1/requests/",
 		"/api/platform/v1/catalog/tracks/",
+		"/api/platform/v1/catalog/albums/",
+		"/api/platform/v1/catalog/playlists/",
+		"/api/platform/v1/catalog/artists/",
+		"/api/platform/v1/guest/albums/",
+		"/api/platform/v1/guest/playlists/",
+		"/api/platform/v1/guest/artists/",
 		"/api/platform/v1/admin/",
 	} {
 		if strings.HasPrefix(p, prefix) {
@@ -115,7 +121,7 @@ func isStaticSegment(s string) bool {
 	case "cancel", "download-grant", "deliveries", "fallback", "retry", "limits", "resume",
 		"pause", "priority", "approve", "revoke", "check-health", "reconcile", "restore",
 		"restore-check", "source-mappings", "tags", "profiles", "test", "policy", "usage",
-		"cleanup", "cleanup-preview", "remote", "access":
+		"cleanup", "cleanup-preview", "remote", "access", "albums":
 		return true
 	}
 	return false

@@ -1175,6 +1175,177 @@
   background: color-mix(in srgb, var(--text) 9%, transparent);
 }
 
+/* -- catalog shelves and explorer ----------------------------------------- */
+
+.pub-main {
+  min-width: 0;
+}
+.shelves {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s-4);
+  min-width: 0;
+  margin-bottom: var(--s-4);
+}
+.shelf {
+  display: flex;
+  gap: var(--s-3);
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x proximity;
+  /* Room for a focus ring, taken back so the first card lines up with its heading. */
+  scroll-padding-inline: 2px;
+  margin-inline: -2px;
+  padding: 4px 2px var(--s-2);
+}
+.shelf > * {
+  flex: none;
+  scroll-snap-align: start;
+}
+.shelf-card,
+.artist-chip {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.shelf .shelf-card {
+  width: 128px;
+}
+.shelf-card > .cover {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1;
+}
+.artist-chip {
+  width: 92px;
+  align-items: center;
+  text-align: center;
+}
+.artist-chip > .cover {
+  width: 80px;
+  height: 80px;
+  border-radius: 50%;
+}
+.shelf-title,
+.shelf-sub {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.shelf-title {
+  font-size: 13.5px;
+  font-weight: 650;
+}
+.shelf-sub {
+  min-height: 1.5em;
+  font-size: 12px;
+  color: var(--text-dim);
+}
+.explorer-level {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s-4);
+  scroll-margin-top: calc(var(--bar-h) + var(--bar-top) + var(--s-3));
+}
+.explorer-back {
+  justify-self: start;
+}
+.explorer-back-arrow {
+  display: inline-grid;
+  transform: rotate(180deg);
+}
+.explorer-head {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--s-4);
+}
+.explorer-head > .cover {
+  flex: none;
+  width: clamp(112px, 30vw, 184px);
+  height: auto;
+  aspect-ratio: 1;
+  border-radius: 20px;
+}
+.explorer-head.is-artist {
+  align-items: center;
+}
+.explorer-head.is-artist > .cover {
+  width: clamp(88px, 22vw, 128px);
+  border-radius: 50%;
+}
+.explorer-meta {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  justify-items: start;
+  overflow-wrap: anywhere;
+}
+.explorer-meta h2,
+.explorer-meta p {
+  margin: 0;
+}
+.explorer-artist {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--accent-text);
+  font: inherit;
+  font-weight: 650;
+  text-align: left;
+  cursor: pointer;
+}
+.explorer-tabs {
+  display: flex;
+  gap: var(--s-2);
+  overflow-x: auto;
+}
+.explorer-tabs > button {
+  flex: none;
+  height: var(--control-h-sm);
+  padding: 0 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--text-dim);
+  font: inherit;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  cursor: pointer;
+}
+.explorer-tabs > button[aria-selected='true'] {
+  border-color: transparent;
+  background: var(--accent-soft);
+  color: var(--text);
+}
+.release-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(128px, 1fr));
+  gap: var(--s-4) var(--s-3);
+}
+.explorer-more {
+  justify-self: center;
+}
+.track-number {
+  width: 32px;
+  text-align: center;
+  color: var(--text-dim);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+.pub-result:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
 .lyric-hint {
   display: block;
   margin-top: 2px;

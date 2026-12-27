@@ -1,7 +1,8 @@
 // Endpoint wrappers grouped by surface. Kept thin: the client owns transport, the
 // pages own presentation.
 import { api, type DownloadGrant, type MeResponse, type RequestList, type RequestSnapshot, type SearchResponse, type StatusResponse, type TrackDetail } from './client'
-import type { LiveSearchResponse, RecognizeResponse } from './guest'
+import { browseQuery } from './guest'
+import type { LiveSearchResponse, RecognizeResponse, ArtistAlbumsQuery, ArtistDiscographyResponse, CatalogAlbumDetail } from './guest'
 
 export interface InvitePreview {
   role: string
@@ -32,6 +33,12 @@ export const catalogApi = {
     return res.suggestions ?? []
   },
   liveSearch: (q: string, limit = 12) => api.get<LiveSearchResponse>(`/catalog/live-search?q=${encodeURIComponent(q)}&limit=${limit}`),
+  getAlbum: (id: string, storefront?: string) =>
+    api.get<CatalogAlbumDetail>(`/catalog/albums/${encodeURIComponent(id)}${browseQuery({ storefront })}`),
+  getPlaylist: (id: string, storefront?: string) =>
+    api.get<CatalogAlbumDetail>(`/catalog/playlists/${encodeURIComponent(id)}${browseQuery({ storefront })}`),
+  getArtistAlbums: (id: string, query: ArtistAlbumsQuery = {}) =>
+    api.get<ArtistDiscographyResponse>(`/catalog/artists/${encodeURIComponent(id)}/albums${browseQuery(query)}`),
   recognize: (pcmB64: string) => api.post<RecognizeResponse>('/catalog/recognize', { pcm_b64: pcmB64 }),
   track: (id: string) => api.get<TrackDetail>(`/catalog/tracks/${encodeURIComponent(id)}`),
   resolve: (input: string) => api.post<{ kind: string; track_id?: string; unmapped?: boolean; message?: string }>('/catalog/resolve', { input }),

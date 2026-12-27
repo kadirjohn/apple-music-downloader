@@ -1136,6 +1136,51 @@ paths:
         - session: []
       responses:
         "200": { description: "OK" }
+  "/guest/albums/{album_id}":
+    get:
+      summary: "Apple Music album and its tracks for guests"
+      security: []
+      responses:
+        "200": { description: "OK" }
+        "400": { description: "Invalid id, storefront or include" }
+  "/guest/playlists/{playlist_id}":
+    get:
+      summary: "Apple Music catalog (pl.*) playlist and its tracks for guests"
+      security: []
+      responses:
+        "200": { description: "OK" }
+        "400": { description: "Invalid id, storefront or include" }
+  "/guest/artists/{artist_id}/albums":
+    get:
+      summary: "Apple Music artist shelves and releases for guests"
+      security: []
+      responses:
+        "200": { description: "OK" }
+        "400": { description: "Invalid id, storefront or include" }
+  "/catalog/albums/{album_id}":
+    get:
+      summary: "Apple Music album and its tracks for members"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+        "400": { description: "Invalid id, storefront or include" }
+  "/catalog/playlists/{playlist_id}":
+    get:
+      summary: "Apple Music catalog (pl.*) playlist and its tracks for members"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+        "400": { description: "Invalid id, storefront or include" }
+  "/catalog/artists/{artist_id}/albums":
+    get:
+      summary: "Apple Music artist shelves and releases for members"
+      security:
+        - session: []
+      responses:
+        "200": { description: "OK" }
+        "400": { description: "Invalid id, storefront or include" }
   "/admin/engine/alac-repair":
     get:
       summary: "Read remote v2 ALAC repair settings and engine albums"

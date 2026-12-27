@@ -8,7 +8,8 @@ import { revealSiteBrand, useHomeResetSignal } from '../components/brandSession'
 import { Cover, Equalizer, setAmbience } from '../components/Cover'
 import { IconAlert, IconCheck, IconPaste, IconSearch, IconShazam } from '../components/icons'
 import { RecognizePanel, traitBadges } from '../components/RecognizePanel'
-import { SearchSuggestions } from '../components/SearchSuggestions'
+import { CatalogExplorer, CatalogShelves, hasShelves, parseCatalogLink, shelvesOf, type CatalogShelfData, type ExplorerTarget } from '../components/CatalogExplorer'
+import { SearchSuggestions, SUGGESTION_LIMIT } from '../components/SearchSuggestions'
 import { transition } from '../components/theme'
 import { Empty, TrackListSkeleton, clockDuration } from '../components/ui'
 import { levelOf } from '../downloads/DownloadButton'
@@ -24,11 +25,15 @@ export function PublicHome() {
   const [suggestions, setSuggestions] = useState<string[]>([])
   const [suggestIdx, setSuggestIdx] = useState(-1)
   const [focused, setFocused] = useState(false)
+  const [composing, setComposing] = useState(false)
+  const [submitted, setSubmitted] = useState('')
+  const [shelves, setShelves] = useState<CatalogShelfData | null>(null)
   const [recognizeOpen, setRecognizeOpen] = useState(false)
   const [searching, setSearching] = useState(false)
   const [error, setError] = useState('')
   const [selected, setSelected] = useState<string | null>(null)
   const [closed, setClosed] = useState(false)
+  const [stack, setStack] = useState<ExplorerTarget[]>([])
   const inputRef = useRef<HTMLInputElement>(null)
   const abortRef = useRef<AbortController | null>(null)
   const downloads = useDownloads()
@@ -41,8 +46,11 @@ export function PublicHome() {
     initialResetRef.current = homeReset
     abortRef.current?.abort()
     setQuery('')
+    setSubmitted('')
     setResults(null)
     setLiveResults([])
+    setShelves(null)
+    setStack([])
     setSuggestions([])
     setRecognizeOpen(false)
     setSelected(null)
@@ -54,7 +62,10 @@ export function PublicHome() {
   // Debounced Apple Music catalog autocomplete suggestions while typing non-URL queries.
   useEffect(() => {
     const trimmed = query.trim()
-    if (!focused || trimmed.length < 2 || /^https?:\/\//i.test(trimmed)) {
+    // A term already searched for needs no completing: the menu would cover its results.
+    if (!focused || trimmed.length < 2 || trimmed === submitted || /^https?:\/\//i.test(trimmed)) {
+      // Mid-composition the text can be shorter than what is being typed.
+      if (composing && focused) return
       setSuggestions([])
       setSuggestIdx(-1)
       return
@@ -64,29 +75,43 @@ export function PublicHome() {
       guestApi
         .suggestions(trimmed, controller.signal)
         .then((items) => {
-          if (!controller.signal.aborted) {
-            setSuggestions(items)
+          if (!controller.signal.aborted && (items.length > 0 || !composing)) {
+            setSuggestions(items.slice(0, SUGGESTION_LIMIT))
             setSuggestIdx(-1)
           }
         })
         .catch(() => {
-          if (!controller.signal.aborted) setSuggestions([])
+          if (!controller.signal.aborted && !composing) setSuggestions([])
         })
     }, 180)
     return () => {
       window.clearTimeout(timer)
       controller.abort()
     }
-  }, [query, focused])
+  }, [query, submitted, focused, composing])
 
   const runSearch = useCallback(async (raw: string, waitForBrand?: Promise<void>) => {
     const q = raw.trim()
     if (!q) return
+    setSubmitted(q)
     setSuggestions([])
     setSuggestIdx(-1)
     abortRef.current?.abort()
     const controller = new AbortController()
     abortRef.current = controller
+    const link = parseCatalogLink(q)
+    if (link) {
+      await waitForBrand
+      if (controller.signal.aborted) return
+      setResults(null)
+      setLiveResults([])
+      setShelves(null)
+      setSelected(null)
+      setError('')
+      setSearching(false)
+      setStack([link])
+      return
+    }
     const isUrl = /^https?:\/\//i.test(q)
     // Start local search + live Apple Music catalog search in parallel; let first-search
     // bubble-split finish before collapsing the hero and revealing results.
@@ -97,6 +122,7 @@ export function PublicHome() {
       await waitForBrand
       if (controller.signal.aborted) return
     }
+    setStack([])
     setSearching(true)
     setError('')
     try {
@@ -108,6 +134,7 @@ export function PublicHome() {
         (s) => !localKeys.has(`${s.title.toLowerCase()}|${s.artist.toLowerCase()}`),
       )
       setLiveResults(filteredLive)
+      setShelves(shelvesOf(live))
       const only = res.query_kind !== 'text' && res.results.length === 1 ? res.results[0].track_id : null
       setSelected((prev) => only ?? (res.results.some((r) => r.track_id === prev) ? prev : null))
       if (res.message) setError(guestMessage(res.message))
@@ -201,7 +228,9 @@ export function PublicHome() {
   }
 
   function onInputKeyDown(e: KeyboardEvent<HTMLInputElement>) {
-    if (suggestions.length === 0) return
+    // Enter, Escape and the arrows belong to the input method while it composes.
+    // Safari ends the composition before its Enter arrives, and marks that key 229.
+    if (e.nativeEvent.isComposing || e.keyCode === 229 || suggestions.length === 0) return
     if (e.key === 'ArrowDown') {
       e.preventDefault()
       setSuggestIdx((i) => (i + 1) % suggestions.length)
@@ -221,7 +250,9 @@ export function PublicHome() {
 
   const isLink = /^https?:\/\//i.test(query.trim())
   const totalCount = (results?.length ?? 0) + liveResults.length
-  const searched = searching || results !== null || liveResults.length > 0 || recognizeOpen || error !== ''
+  const exploring = stack.length > 0
+  const shelved = hasShelves(shelves)
+  const searched = searching || results !== null || liveResults.length > 0 || shelved || exploring || recognizeOpen || error !== ''
 
   return (
     <>
@@ -243,6 +274,8 @@ export function PublicHome() {
                 onFocus={() => setFocused(true)}
                 onBlur={() => setFocused(false)}
                 onKeyDown={onInputKeyDown}
+                onCompositionStart={() => setComposing(true)}
+                onCompositionEnd={() => setComposing(false)}
                 placeholder="Parça, sanatçı, söz ya da bağlantı"
                 aria-label="Parça ara"
                 autoComplete="off"
@@ -299,82 +332,98 @@ export function PublicHome() {
         </div>
       )}
 
-      {totalCount > 0 && (
+      {(totalCount > 0 || shelved || exploring) && (
         <div className={`pub-results ${track ? 'has-selection' : ''}`}>
-          <div className="pub-list arrive" role="listbox" aria-label="Arama sonuçları" aria-busy={searching}>
-            {(results ?? []).map((r) => {
-              const wanted = wantedOf(r)
-              const kept = wanted && downloads.saved(wanted)
-              return (
-                <button
-                  key={r.track_id}
-                  type="button"
-                  className="pub-result"
-                  role="option"
-                  aria-selected={selected === r.track_id}
-                  onClick={() => (selected === r.track_id ? undefined : select(r.track_id))}
-                >
-                  <Cover
-                    title={r.title}
-                    src={r.artwork_url}
-                    level={levelOf(downloads.forTrack(r.track_id), downloads.asking.has(r.track_id))}
-                    settled={downloads.forTrack(r.track_id)?.stage === 'done'}
-                    name={leaving === r.track_id ? 'active-cover' : undefined}
-                  />
-                  <span className="meta">
-                    <span className="title">{r.title}</span>
-                    <span className="sub">
-                      {r.artist}
-                      {r.album ? ` · ${r.album}` : ''}
-                    </span>
-                  </span>
-                  <span className="tail">
-                    {kept && (
-                      <span className="on-device" title="Bu cihazda">
-                        <IconCheck size={18} />
-                        <span className="visually-hidden">Bu cihazda</span>
+          <div className="pub-main">
+            {exploring ? (
+              <CatalogExplorer
+                api={guestApi}
+                stack={stack}
+                busyUrl={importingUrl}
+                onOpen={(target) => setStack((s) => [...s, target])}
+                onBack={() => setStack((s) => s.slice(0, -1))}
+                onSelectSong={(song) => void openCatalogSong(song)}
+              />
+            ) : (
+              <>
+              {shelves && <CatalogShelves data={shelves} onOpen={(target) => setStack([target])} />}
+              <div className="pub-list arrive" role="listbox" aria-label="Arama sonuçları" aria-busy={searching}>
+                {(results ?? []).map((r) => {
+                  const wanted = wantedOf(r)
+                  const kept = wanted && downloads.saved(wanted)
+                  return (
+                    <button
+                      key={r.track_id}
+                      type="button"
+                      className="pub-result"
+                      role="option"
+                      aria-selected={selected === r.track_id}
+                      onClick={() => (selected === r.track_id ? undefined : select(r.track_id))}
+                    >
+                      <Cover
+                        title={r.title}
+                        src={r.artwork_url}
+                        level={levelOf(downloads.forTrack(r.track_id), downloads.asking.has(r.track_id))}
+                        settled={downloads.forTrack(r.track_id)?.stage === 'done'}
+                        name={leaving === r.track_id ? 'active-cover' : undefined}
+                      />
+                      <span className="meta">
+                        <span className="title">{r.title}</span>
+                        <span className="sub">
+                          {r.artist}
+                          {r.album ? ` · ${r.album}` : ''}
+                        </span>
                       </span>
-                    )}
-                    {r.duration_ms ? <span>{clockDuration(r.duration_ms)}</span> : null}
-                  </span>
-                </button>
-              )
-            })}
-            {liveResults.map((s) => {
-              const traits = traitBadges(s)
-              const busy = importingUrl === s.url
-              return (
-                <button
-                  key={`am-${s.apple_id}`}
-                  type="button"
-                  className="pub-result"
-                  role="option"
-                  aria-selected={false}
-                  disabled={busy}
-                  onClick={() => void openCatalogSong(s)}
-                >
-                  <Cover title={s.title} src={s.artwork_url} />
-                  <span className="meta">
-                    <span className="title">{s.title}</span>
-                    <span className="sub">
-                      {s.artist}
-                      {s.album ? ` · ${s.album}` : ''}
-                    </span>
-                    {s.lyric_snippet && <span className="lyric-hint">♪ “{s.lyric_snippet}”</span>}
-                    {traits.length > 0 && (
-                      <span className="live-traits">
-                        {traits.map((b) => (
-                          <span key={b} className="trait-pill">{b}</span>
-                        ))}
+                      <span className="tail">
+                        {kept && (
+                          <span className="on-device" title="Bu cihazda">
+                            <IconCheck size={18} />
+                            <span className="visually-hidden">Bu cihazda</span>
+                          </span>
+                        )}
+                        {r.duration_ms ? <span>{clockDuration(r.duration_ms)}</span> : null}
                       </span>
-                    )}
-                  </span>
-                  <span className="tail">
-                    {busy ? <span className="small muted">Hazırlanıyor…</span> : s.duration_ms ? <span>{clockDuration(s.duration_ms)}</span> : null}
-                  </span>
-                </button>
-              )
-            })}
+                    </button>
+                  )
+                })}
+                {liveResults.map((s) => {
+                  const traits = traitBadges(s)
+                  const busy = importingUrl === s.url
+                  return (
+                    <button
+                      key={`am-${s.apple_id}`}
+                      type="button"
+                      className="pub-result"
+                      role="option"
+                      aria-selected={false}
+                      disabled={busy}
+                      onClick={() => void openCatalogSong(s)}
+                    >
+                      <Cover title={s.title} src={s.artwork_url} />
+                      <span className="meta">
+                        <span className="title">{s.title}</span>
+                        <span className="sub">
+                          {s.artist}
+                          {s.album ? ` · ${s.album}` : ''}
+                        </span>
+                        {s.lyric_snippet && <span className="lyric-hint">♪ “{s.lyric_snippet}”</span>}
+                        {traits.length > 0 && (
+                          <span className="live-traits">
+                            {traits.map((b) => (
+                              <span key={b} className="trait-pill">{b}</span>
+                            ))}
+                          </span>
+                        )}
+                      </span>
+                      <span className="tail">
+                        {busy ? <span className="small muted">Hazırlanıyor…</span> : s.duration_ms ? <span>{clockDuration(s.duration_ms)}</span> : null}
+                      </span>
+                    </button>
+                  )
+                })}
+              </div>
+              </>
+            )}
           </div>
           {track && (
             <>
@@ -385,7 +434,7 @@ export function PublicHome() {
         </div>
       )}
 
-      {results && totalCount === 0 && !searching && !error && !recognizeOpen && (
+      {results && totalCount === 0 && !shelved && !exploring && !searching && !error && !recognizeOpen && (
         <div className="search-col">
           <Empty title="Parça bulunamadı" hint="Başka bir ad dene, şarkı dinlet ya da parçanın Apple Music bağlantısını yapıştır." />
         </div>

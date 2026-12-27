@@ -33,7 +33,7 @@ afterEach(() => {
 })
 
 describe('Login', () => {
-  it('shows primary id.kadirca.com OIDC button and collapsible local fallback when enabled', async () => {
+  it('shows primary id.kadirca.com OIDC button, direct Google OIDC button with helper note, and collapsible local fallback when enabled', async () => {
     mockProviders.mockResolvedValue({ oidcEnabled: true, oidcLabel: 'id.kadirca.com' })
     render(
       <MemoryRouter initialEntries={['/login?next=%2Frequests']}>
@@ -43,11 +43,29 @@ describe('Login', () => {
 
     const oidcLink = await screen.findByRole('link', { name: /id\.kadirca\.com ile giriş yap/i })
     expect(oidcLink).toHaveAttribute('href', '/api/platform/v1/auth/oidc/start?next=%2Frequests')
+
+    const googleLink = screen.getByRole('link', { name: /Google ile giriş yap/i })
+    expect(googleLink).toHaveAttribute('href', '/api/platform/v1/auth/oidc/start?provider=google&next=%2Frequests')
+    expect(
+      screen.getByText("Google ile giriş için önce id.kadirca.com hesabından Google'ı bağlamış olmalısın."),
+    ).toBeInTheDocument()
     expect(screen.queryByLabelText('Kullanıcı adı')).toBeNull()
 
     fireEvent.click(screen.getByRole('button', { name: /Yerel hesap ile giriş/i }))
     expect(screen.getByLabelText('Kullanıcı adı')).toBeInTheDocument()
     expect(screen.getByLabelText('Parola')).toBeInTheDocument()
+  })
+
+  it('omits next query param on Google OIDC link when landing directly on /login', async () => {
+    mockProviders.mockResolvedValue({ oidcEnabled: true, oidcLabel: 'id.kadirca.com' })
+    render(
+      <MemoryRouter initialEntries={['/login']}>
+        <Login />
+      </MemoryRouter>,
+    )
+
+    const googleLink = await screen.findByRole('link', { name: /Google ile giriş yap/i })
+    expect(googleLink).toHaveAttribute('href', '/api/platform/v1/auth/oidc/start?provider=google')
   })
 
   it('displays a clean Turkish error banner when redirected with ?error=access_denied', async () => {
@@ -75,5 +93,6 @@ describe('Login', () => {
       expect(screen.getByLabelText('Kullanıcı adı')).toBeInTheDocument()
     })
     expect(screen.queryByRole('link', { name: /ile giriş yap/i })).toBeNull()
+    expect(screen.queryByText(/Google'ı bağlamış olmalısın/i)).toBeNull()
   })
 })

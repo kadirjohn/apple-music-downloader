@@ -6,7 +6,7 @@ import { useGuestOpen } from '../api/status'
 import { useAuth } from '../auth/AuthContext'
 import { Button } from '../components/Button'
 import { Gate } from '../components/Gate'
-import { IconChevronRight, IconShield } from '../components/icons'
+import { IconChevronRight, IconGoogle, IconShield } from '../components/icons'
 import { ErrorBanner } from '../components/ui'
 
 /** Where to go after signing in. Only a path on this site: `//host` and `/\host` leave it. */
@@ -68,6 +68,10 @@ export function Login() {
     nextPath === '/'
       ? '/api/platform/v1/auth/oidc/start'
       : `/api/platform/v1/auth/oidc/start?next=${encodeURIComponent(nextPath)}`
+  const googleStartHref =
+    nextPath === '/'
+      ? '/api/platform/v1/auth/oidc/start?provider=google'
+      : `/api/platform/v1/auth/oidc/start?provider=google&next=${encodeURIComponent(nextPath)}`
   const visibleError = localError || queryError
 
   async function submit(e: FormEvent) {
@@ -89,9 +93,19 @@ export function Login() {
 
         {oidcEnabled && (
           <>
-            <Button variant="primary" size="lg" asChild icon={<IconShield size={18} />}>
-              <a href={oidcStartHref}>{oidcLabel} ile giriş yap</a>
-            </Button>
+            <div className="gate-oidc-actions">
+              <Button variant="primary" size="lg" asChild icon={<IconShield size={18} />}>
+                <a href={oidcStartHref}>{oidcLabel} ile giriş yap</a>
+              </Button>
+
+              <Button variant="glass" size="lg" asChild icon={<IconGoogle size={18} />}>
+                <a href={googleStartHref}>Google ile giriş yap</a>
+              </Button>
+
+              <p className="gate-oidc-note">
+                Google ile giriş için önce id.kadirca.com hesabından Google'ı bağlamış olmalısın.
+              </p>
+            </div>
 
             <div className="gate-divider" role="separator">
               <span>veya</span>

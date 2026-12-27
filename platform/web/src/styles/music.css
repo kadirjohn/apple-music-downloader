@@ -988,9 +988,19 @@
 .gate .btn-primary,
 .gate .btn-glass {
   width: 100%;
-}
-.gate .btn-primary {
   text-decoration: none;
+}
+.gate-oidc-actions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-3);
+}
+.gate-oidc-note {
+  margin: -2px 0 0;
+  text-align: center;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--text-dim);
 }
 .gate-divider {
   display: flex;

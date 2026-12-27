@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strings"
 
 	"github.com/kadirjohn/amdl-platform/internal/auth"
 )
@@ -35,7 +36,8 @@ func (s *Server) handleOIDCStart(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusNotFound, "not_found", humanMessage("not_found"))
 		return
 	}
-	authURL, cookieToken, err := s.OIDC.StartAuth(r.Context(), r.URL.Query().Get("next"))
+	provider := strings.TrimSpace(r.URL.Query().Get("provider"))
+	authURL, cookieToken, err := s.OIDC.StartAuthWithProvider(r.Context(), r.URL.Query().Get("next"), provider)
 	if err != nil {
 		s.log.Warn("oidc start failed", "request_id", requestIDFrom(r.Context()), "reason", oidcErrorReason(err))
 		http.Redirect(w, r, "/login?error=oidc_unavailable", http.StatusFound)

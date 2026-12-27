@@ -267,6 +267,104 @@ func TestOIDCHTTPFlowEndToEnd(t *testing.T) {
 	}
 }
 
+func TestOIDCStartProviderHintHTTP(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	d, _, err := db.Open(ctx, filepath.Join(t.TempDir(), "oidc-hint.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+
+	var idpSrv *httptest.Server
+	idpMux := http.NewServeMux()
+	idpMux.HandleFunc("GET /.well-known/openid-configuration", func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"issuer":                 idpSrv.URL,
+			"authorization_endpoint": idpSrv.URL + "/oauth2/auth",
+			"token_endpoint":         idpSrv.URL + "/oauth2/token",
+			"jwks_uri":               idpSrv.URL + "/.well-known/jwks.json",
+		})
+	})
+	idpSrv = httptest.NewServer(idpMux)
+	t.Cleanup(idpSrv.Close)
+
+	oidcClient, err := auth.NewOIDCClient(auth.OIDCConfig{
+		Issuer:       idpSrv.URL,
+		ClientID:     "amdl",
+		ClientSecret: "client-secret-test",
+		RedirectURL:  "https://music.kadirca.com/auth/oidc/callback",
+		Label:        "id.kadirca.com",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	app := httptest.NewServer(api.NewServer(api.Server{
+		DB:   d,
+		Auth: auth.NewService(d, 24*time.Hour, nil),
+		OIDC: oidcClient,
+	}).Handler())
+	t.Cleanup(app.Close)
+
+	noRedirect := &http.Client{
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+
+	for _, basePath := range []string{"/api/platform/v1/auth/oidc/start", "/auth/oidc/login"} {
+		// 1. Plain start omits login_hint.
+		resp, err := noRedirect.Get(app.URL + basePath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusFound {
+			t.Fatalf("%s plain status = %d, want 302", basePath, resp.StatusCode)
+		}
+		if loc := resp.Header.Get("Location"); strings.Contains(loc, "login_hint") {
+			t.Fatalf("%s plain unexpectedly set login_hint: %s", basePath, loc)
+		}
+
+		// 2. provider=google appends login_hint=provider%3Agoogle.
+		resp, err = noRedirect.Get(app.URL + basePath + "?provider=google&next=/requests")
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusFound {
+			t.Fatalf("%s google status = %d, want 302", basePath, resp.StatusCode)
+		}
+		loc := resp.Header.Get("Location")
+		if !strings.Contains(loc, "login_hint=provider%3Agoogle") {
+			t.Fatalf("%s google location missing login_hint=provider%%3Agoogle: %s", basePath, loc)
+		}
+		u, err := url.Parse(loc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := u.Query().Get("login_hint"); got != "provider:google" {
+			t.Fatalf("%s login_hint = %q, want provider:google", basePath, got)
+		}
+
+		// 3. Invalid provider values are silently ignored.
+		for _, bad := range []string{"github", "Google", "evil", "google%3Bfoo"} {
+			resp, err := noRedirect.Get(app.URL + basePath + "?provider=" + bad)
+			if err != nil {
+				t.Fatal(err)
+			}
+			resp.Body.Close()
+			if resp.StatusCode != http.StatusFound {
+				t.Fatalf("%s provider=%s status = %d, want 302", basePath, bad, resp.StatusCode)
+			}
+			if loc := resp.Header.Get("Location"); strings.Contains(loc, "login_hint") {
+				t.Fatalf("%s provider=%s unexpectedly set login_hint: %s", basePath, bad, loc)
+			}
+		}
+	}
+}
+
 func TestOIDCBackchannelHTTP(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()

@@ -366,6 +366,12 @@ func SafeNextPath(next string) string {
 // StartAuth generates state, nonce, PKCE S256 verifier, and a browser-binding cookie
 // token, stores the transaction with a 10-minute TTL, and returns the IdP redirect URL.
 func (c *OIDCClient) StartAuth(ctx context.Context, nextPath string) (authURL, cookieToken string, err error) {
+	return c.StartAuthWithProvider(ctx, nextPath, "")
+}
+
+// StartAuthWithProvider starts an OIDC login transaction with an optional IdP provider hint.
+// Only allowlisted provider values (currently "google") emit login_hint; any other value is ignored.
+func (c *OIDCClient) StartAuthWithProvider(ctx context.Context, nextPath, provider string) (authURL, cookieToken string, err error) {
 	disc, err := c.getDiscovery(ctx)
 	if err != nil {
 		return "", "", err
@@ -410,6 +416,9 @@ func (c *OIDCClient) StartAuth(ctx context.Context, nextPath string) (authURL, c
 	q.Set("nonce", nonce)
 	q.Set("code_challenge", challenge)
 	q.Set("code_challenge_method", "S256")
+	if strings.TrimSpace(provider) == "google" {
+		q.Set("login_hint", "provider:google")
+	}
 	u.RawQuery = q.Encode()
 
 	return u.String(), cookieToken, nil

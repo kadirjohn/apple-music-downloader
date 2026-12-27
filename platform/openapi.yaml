@@ -737,7 +737,7 @@ paths:
         "403": { description: "Permission, rights or CSRF refusal" }
   "/auth/oidc/start":
     get:
-      summary: "Start OIDC Authorization Code + PKCE login redirect"
+      summary: "Start OIDC Authorization Code + PKCE login redirect (optional provider=google hint)"
       security: []
       responses:
         "302": { description: "Redirect to OIDC identity provider" }

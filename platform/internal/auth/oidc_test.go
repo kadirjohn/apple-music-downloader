@@ -304,6 +304,58 @@ func TestOIDCStartCompleteAndPKCE(t *testing.T) {
 	}
 }
 
+func TestOIDCStartAuthProviderLoginHint(t *testing.T) {
+	t.Parallel()
+	const redirectURL = "https://music.kadirca.com/auth/oidc/callback"
+	idp := newFakeOIDCIdP(t, "amdl", "super-secret-value", redirectURL)
+
+	client, err := auth.NewOIDCClient(auth.OIDCConfig{
+		Issuer:       idp.srv.URL,
+		ClientID:     "amdl",
+		ClientSecret: "super-secret-value",
+		RedirectURL:  redirectURL,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Plain StartAuth omits login_hint.
+	plainURL, _, err := client.StartAuth(context.Background(), "/")
+	if err != nil {
+		t.Fatalf("StartAuth: %v", err)
+	}
+	if strings.Contains(plainURL, "login_hint") {
+		t.Fatalf("plain StartAuth unexpectedly included login_hint: %s", plainURL)
+	}
+
+	// Allowlisted provider=google emits login_hint=provider%3Agoogle.
+	googleURL, _, err := client.StartAuthWithProvider(context.Background(), "/requests", "google")
+	if err != nil {
+		t.Fatalf("StartAuthWithProvider(google): %v", err)
+	}
+	if !strings.Contains(googleURL, "login_hint=provider%3Agoogle") {
+		t.Fatalf("google URL missing login_hint=provider%%3Agoogle: %s", googleURL)
+	}
+	gu, err := url.Parse(googleURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := gu.Query().Get("login_hint"); got != "provider:google" {
+		t.Fatalf("login_hint = %q, want provider:google", got)
+	}
+
+	// Invalid / non-allowlisted providers are ignored.
+	for _, bad := range []string{"", "github", "Google", "apple", "google;evil", "provider:google"} {
+		badURL, _, err := client.StartAuthWithProvider(context.Background(), "/", bad)
+		if err != nil {
+			t.Fatalf("StartAuthWithProvider(%q): %v", bad, err)
+		}
+		if strings.Contains(badURL, "login_hint") {
+			t.Fatalf("provider=%q unexpectedly set login_hint: %s", bad, badURL)
+		}
+	}
+}
+
 func TestOIDCJWKSValidationAndRotation(t *testing.T) {
 	t.Parallel()
 	idp := newFakeOIDCIdP(t, "amdl", "secret", "https://music.kadirca.com/auth/oidc/callback")

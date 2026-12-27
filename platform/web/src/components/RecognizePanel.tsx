@@ -472,10 +472,6 @@ export function RecognizePanel({
         <div className="shazam-aura" aria-hidden="true" />
         <div className="shazam-inner">
           <div className="shazam-topbar">
-            <div className="shazam-badge">
-              <IconShazam size={15} />
-              <span>Shazam</span>
-            </div>
             <Button
               variant="ghost"
               size="sm"

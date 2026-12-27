@@ -257,6 +257,31 @@
 .search-bar .btn-primary {
   min-width: 84px;
 }
+.search-shazam-btn {
+  flex: none;
+  gap: 6px;
+  padding: 0 12px;
+  color: var(--text-dim);
+  font-size: 13.5px;
+  font-weight: 600;
+}
+.search-shazam-btn:hover,
+.search-shazam-btn[aria-pressed='true'] {
+  color: #4dc0ff;
+}
+:root[data-theme='light'] .search-shazam-btn:hover,
+:root[data-theme='light'] .search-shazam-btn[aria-pressed='true'] {
+  color: #006be6;
+}
+@media (max-width: 520px) {
+  .search-shazam-btn {
+    width: 40px;
+    padding: 0;
+  }
+  .search-shazam-label {
+    display: none;
+  }
+}
 
 .chips {
   display: flex;
@@ -1214,27 +1239,8 @@
 .shazam-topbar {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: var(--s-2);
-}
-
-.shazam-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  padding: 5px 12px 5px 10px;
-  border-radius: var(--radius-pill);
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.01em;
-  color: #4dc0ff;
-  background: rgba(14, 140, 255, 0.14);
-  border: 1px solid rgba(77, 192, 255, 0.24);
-}
-:root[data-theme='light'] .shazam-badge {
-  color: #006be6;
-  background: rgba(0, 122, 255, 0.1);
-  border-color: rgba(0, 122, 255, 0.2);
 }
 
 /* Centered sonic orb + radiating rings */

@@ -254,15 +254,18 @@ export function PublicHome() {
               )}
               <Button
                 variant="ghost"
-                iconOnly
-                icon={<IconShazam size={18} />}
+                icon={<IconShazam size={17} />}
+                className="search-shazam-btn"
                 aria-label="Şarkı tanı (Shazam)"
+                aria-pressed={recognizeOpen}
                 title="Şarkı tanı (Shazam)"
                 onClick={() => {
                   void revealSiteBrand()
                   setRecognizeOpen((v) => !v)
                 }}
-              />
+              >
+                <span className="search-shazam-label" translate="no">Shazam</span>
+              </Button>
               <Button variant="primary" size="lg" type="submit" disabled={!query.trim() || searching}>
                 Ara
               </Button>
